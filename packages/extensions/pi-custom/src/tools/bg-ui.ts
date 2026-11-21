@@ -1,4 +1,4 @@
-import { matchesKey, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { getKeybindings, matchesKey, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { layoutCard, type CardModel, type UiTheme } from "../ui/card.ts";
 import { Framed } from "../ui/frame.ts";
 import type { TaskSnapshot, TaskStatus } from "./bg-format.ts";
@@ -63,6 +63,7 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 
 /** The same framed, keyboard-driven surface as /context and /ui. */
 export function taskPanel(title: string, rows: () => string[], theme: UiTheme, height: () => number, repaint: () => void, close: () => void): Framed {
+	const kb = getKeybindings();
 	let top = 0;
 	let max = 0;
 	let page = 1;
@@ -72,14 +73,15 @@ export function taskPanel(title: string, rows: () => string[], theme: UiTheme, h
 			page = Math.max(1, height() - 6);
 			max = Math.max(0, lines.length - page);
 			top = Math.min(top, max);
-			return [...lines.slice(top, top + page), theme.fg("dim", `↑↓ PgUp/PgDn · ${top + 1}–${Math.min(lines.length, top + page)}/${lines.length} · Esc close`)];
+			const closeKey = kb.getKeys("tui.select.cancel")[0] ?? kb.getKeys("tui.select.confirm")[0];
+			return [...lines.slice(top, top + page), theme.fg("dim", `${top + 1}–${Math.min(lines.length, top + page)}/${lines.length}${closeKey ? ` · ${closeKey} close` : ""}`)];
 		},
 		handleInput(data) {
-			if (matchesKey(data, "escape") || matchesKey(data, "enter")) return close();
-			if (matchesKey(data, "up")) top = Math.max(0, top - 1);
-			else if (matchesKey(data, "down")) top = Math.min(max, top + 1);
-			else if (matchesKey(data, "pageUp")) top = Math.max(0, top - page);
-			else if (matchesKey(data, "pageDown")) top = Math.min(max, top + page);
+			if (kb.matches(data, "tui.select.cancel") || kb.matches(data, "tui.select.confirm")) return close();
+			if (kb.matches(data, "tui.select.up")) top = Math.max(0, top - 1);
+			else if (kb.matches(data, "tui.select.down")) top = Math.min(max, top + 1);
+			else if (kb.matches(data, "tui.select.pageUp")) top = Math.max(0, top - page);
+			else if (kb.matches(data, "tui.select.pageDown")) top = Math.min(max, top + page);
 			else if (matchesKey(data, "home")) top = 0;
 			else if (matchesKey(data, "end")) top = max;
 			repaint();

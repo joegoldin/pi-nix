@@ -66,27 +66,26 @@ in
         };
         toggleLensWidgetDetails = toggle;
         const chip = {
-          render: (width, chipTheme) => isExpanded() ? "" : renderWidget(width, chipTheme, { compact: true })[0] ?? "",
+          render: (width, chipTheme) => isExpanded() ? "" : renderWidget(width, chipTheme, { compact: true, hideWhenClean: widgetHideWhenClean })[0] ?? "",
         };
         inline.widgets.set("pi-lens", chip);
       ''}
     substituteInPlace dist/index.js --replace-fail \
-      ${lib.escapeShellArg "          return renderWidget(width, theme, { compact: compactWidget });\n        },\n        invalidate:"} \
+      ${lib.escapeShellArg "          const lines = renderWidget(width, theme, {\n            compact: compactWidget,"} \
       ${lib.escapeShellArg ''
-          const compact = !isExpanded();
-          if (inline.consumers.size > 0 && compact) return [];
-          return renderWidget(width, theme, { compact });
-        },
+        const compact = !isExpanded();
+        if (inline.consumers.size > 0 && compact) return [];
+        const lines = renderWidget(width, theme, {
+          compact,''}
+    # Invalidation is a redraw boundary; only disposal disconnects the chip.
+    substituteInPlace dist/index.js --replace-fail \
+      ${lib.escapeShellArg "invalidate: () => {\n          renderInvalidator = void 0;\n          setRenderCallback(() => {\n          });\n        }"} \
+      ${lib.escapeShellArg ''
         dispose: () => {
           if (inline.widgets.get("pi-lens") === chip) inline.widgets.delete("pi-lens");
           if (toggleLensWidgetDetails === toggle) toggleLensWidgetDetails = undefined;
         },
-        invalidate:''}
-    # Invalidation is a redraw/theme boundary, not widget disposal. Unmount
-    # owns cleanup; disconnecting here loses future diagnostic repaints.
-    substituteInPlace dist/index.js --replace-fail \
-      ${lib.escapeShellArg "invalidate: () => {\n          renderInvalidator = void 0;\n          setRenderCallback(() => {\n          });\n        }"} \
-      ${lib.escapeShellArg "invalidate: () => {}"}
+        invalidate: () => {}''}
     substituteInPlace dist/index.js --replace-fail \
       ${lib.escapeShellArg "fitCompactHeader(w, cyan(\"pi-lens\"), langStr ? dim(langStr) : \"\", lspChip, summary)"} \
       ${lib.escapeShellArg "fitCompactHeader(w, cyan(\"◇ lens\"), \"\", lspChip, summary)"}

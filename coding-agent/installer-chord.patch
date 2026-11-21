@@ -1,6 +1,12 @@
 --- a/scripts/generate-coding-agent-install-lock.mjs
 +++ b/scripts/generate-coding-agent-install-lock.mjs
-@@ -253,0 +254,3 @@
+@@ -250,6 +250,9 @@
+ 		description: "Lockfile root used by the Pi installer and updater.",
+ 		dependencies: {
+ 			[codingAgentPackage.name]: codingAgentPackage.version,
 +			// Detached extension workers resolve Chord from the host installation,
 +			// even when the CLI no longer declares it as a runtime dependency.
 +			"@earendil-works/chord": codingAgentPackage.version,
+ 		},
+ 	};
+ 	if (codingAgentPackage.overrides) {

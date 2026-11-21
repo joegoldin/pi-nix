@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { getKeybindings, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { taskNotification, taskPanel, taskRows, taskWidget } from "./bg-ui.ts";
 import { buildCard } from "../ui/tools.ts";
 import { DEFAULTS } from "../ui/config.ts";
@@ -44,6 +44,23 @@ test("job and log panels are framed, scrollable, resize-safe and dismissible", (
   expect(stripTerminalSequences(taskRows([task], theme).join("\n"))).toContain("assertion failed");
 });
 
+
+test("job panels display and honor the configured cancel key", () => {
+  const kb = getKeybindings();
+  const previous = kb.getUserBindings();
+  try {
+    kb.setUserBindings({ ...previous, "tui.select.cancel": "x" });
+    let closed = false;
+    const panel = taskPanel("Jobs", () => ["running"], theme, () => 12, () => {}, () => { closed = true; });
+    expect(panel.render(40).join("\n")).toContain("x close");
+    panel.handleInput("\x1b");
+    expect(closed).toBe(false);
+    panel.handleInput("x");
+    expect(closed).toBe(true);
+  } finally {
+    kb.setUserBindings(previous);
+  }
+});
 
 test("collapsed background notifications show actual exit outcomes", () => {
  const failed = taskNotification({ ...task, exitCode: 7 }, theme, false).render(100).join("\n");

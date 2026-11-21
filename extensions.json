@@ -9,9 +9,9 @@
     "prompts": []
   },
   "pi-lens": {
-    "version": "4.5.1",
-    "url": "https://registry.npmjs.org/pi-lens/-/pi-lens-4.5.1.tgz",
-    "hash": "sha512-zuHH/3ce37UTlJGCJzjawrsjOXC8Z9w4BJ/UahtlqE4Q6OB6k6djMwdfCcVrwfJuOcwXLROTVPjyQY9NXpfPcw==",
+    "version": "4.5.3",
+    "url": "https://registry.npmjs.org/pi-lens/-/pi-lens-4.5.3.tgz",
+    "hash": "sha512-4zq3oOuMm1BxAREDufVjevzCWUANNoJDbYrmXXrFlS5lT206X6EX0VZ7bC8Z9VH7uS1aMVkWjdxf24MFQeFdqQ==",
     "bundled": false,
     "entrypoints": [],
     "skills": [
@@ -29,9 +29,9 @@
     "prompts": []
   },
   "@aliou/pi-synthetic": {
-    "version": "0.32.1",
-    "url": "https://registry.npmjs.org/@aliou/pi-synthetic/-/pi-synthetic-0.32.1.tgz",
-    "hash": "sha512-JUWBncWeL70zhg5FclZB5cf/gHsDFO83YfcwjdOguktt+BNuqyEWaw1o9rmqF00kSvd2SAY6F2Q/fGUkKtVtIQ==",
+    "version": "0.32.2",
+    "url": "https://registry.npmjs.org/@aliou/pi-synthetic/-/pi-synthetic-0.32.2.tgz",
+    "hash": "sha512-RQkz41MXHcIpQhl/LFiI6y/zfNybvuw73QLGO4OJQ3jKiaec81rALldlOlPx36LCYIQ4YQhu4ucFn8ZRnJ5A/w==",
     "bundled": false,
     "entrypoints": [],
     "skills": [],
