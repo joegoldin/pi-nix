@@ -5,6 +5,7 @@
 //   goal.ts  /goal and goal_complete, goal_blocked, goal_wait
 //   btw.ts   /btw side questions
 //   turn.ts  the summary line after a run: how long, done when, shells left
+//   work-result.ts  selective checkpoints, live status, and result navigation
 //
 // These replace pi-background-tasks, rpiv-ask-user-question,
 // pi-goal and pi-btw, keeping the tool names, parameters and result text the
@@ -17,9 +18,11 @@ import { registerBackgroundTasks } from "./bg.ts";
 import { registerBtw } from "./btw.ts";
 import { registerGoal } from "./goal.ts";
 import { registerRunSummary } from "./turn.ts";
+import { registerWorkResult } from "./work-result.ts";
 
 export default function tools(pi: ExtensionAPI): { exitBlockers(): string[] } {
-	const shells = registerBackgroundTasks(pi);
+	const workResult = registerWorkResult(pi, () => goal.active());
+	const shells = registerBackgroundTasks(pi, workResult);
 	pi.on("context_with_system", (event) => {
 		// Resuming a pre-checklist session must not revive its pruning reminders.
 		const messages = event.messages.filter(message =>
@@ -30,7 +33,7 @@ export default function tools(pi: ExtensionAPI): { exitBlockers(): string[] } {
 	// Read on use, so a limit changed in /ui applies to the running goal.
 	const goal = registerGoal(pi, () => loadConfig());
 	const sides = registerBtw(pi);
-	registerRunSummary(pi, () => loadConfig(), shells.running);
+	registerRunSummary(pi, () => loadConfig(), shells.running, workResult.summaryStart);
 	return { exitBlockers: () => [
 		...(shells.running() ? ["Background tasks are still running"] : []),
 		...(sides.running() ? ["/btw turns are still running"] : []),

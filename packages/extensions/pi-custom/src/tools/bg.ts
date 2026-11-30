@@ -65,8 +65,13 @@ function userShell(): string {
 	return process.env.SHELL || "/bin/sh";
 }
 
-/** Returns how many tasks are running now, for the run summary. */
-export function registerBackgroundTasks(pi: ExtensionAPI): { running(): number } {
+export interface WorkResultJobs {
+	started(task: TaskSnapshot): void;
+	/** True when the work-result controller owns the wake-up, not the receipt. */
+	finished(task: TaskSnapshot): boolean;
+}
+
+export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResultJobs): { running(): number } {
 	const tasks = new Map<string, Task>();
 	const seen = new Set<string>();
 	// Pinned to the first task's cwd for the session, so output stays in one
@@ -169,9 +174,12 @@ export function registerBackgroundTasks(pi: ExtensionAPI): { running(): number }
 		t.endTime = Date.now();
 		t.child = undefined;
 		t.resolveDone();
-		if (t.notify && !shuttingDown) {
-			pi.sendMessage(
-				{ customType: "background-task-notification", content: formatNotification(snapshot(t)), display: true, details: snapshot(t) },
+		if (!shuttingDown) {
+			const result = snapshot(t);
+			const managed = workResult?.finished(result);
+			if (managed) t.trigger = false;
+			if (t.notify) pi.sendMessage(
+				{ customType: "background-task-notification", content: formatNotification(result), display: true, details: result },
 				{ deliverAs: "followUp", triggerTurn: t.trigger },
 			);
 		}
@@ -236,6 +244,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI): { running(): number }
 			}, timeout * 1000);
 		}
 		tasks.set(id, t);
+		workResult?.started(snapshot(t));
 		prune();
 		refreshStatus();
 		return t;
@@ -274,10 +283,11 @@ export function registerBackgroundTasks(pi: ExtensionAPI): { running(): number }
 			"Use bg_run instead of bash for commands expected to run for a long time, such as test suites, dev servers, watchers, or builds.",
 			"When using bg_run, always set name to a concise 2-6 word human-readable label for the footer task dock; do not use the raw command as the name unless it is already short and meaningful.",
 			"bg_run returns immediately. With notifyOnCompletion:true and triggerOnCompletion:true (both defaults), completed, failed, or killed terminal state is delivered as <background-task-notification> and automatically starts a follow-up agent turn.",
+			"In interactive work outside /goal, set triggerOnCompletion:false for checks you intend to hand to work_result_wait, and for jobs that don't need a follow-up. This keeps the receipt without starting a separate model turn even if the job finishes before you hand it off.",
 			"After a default bg_run launch, continue only independent useful work that does not merely wait for the task; otherwise briefly acknowledge it if useful, then end the current turn. Do not call sleep, bg_status, or bg_logs merely to wait; the terminal notification will wake you.",
 			"Treat <background-task-notification> as durable terminal truth. Do not call bg_status to reconfirm it; call bg_logs only when the task output is needed.",
 			"Use bg_status/bg_logs only when the user explicitly requests an update, automatic notification or wake-up was deliberately disabled, there is concrete evidence the task is hung, or a terminal notification arrived and output details are needed.",
-			"Do not set notifyOnCompletion:false or triggerOnCompletion:false unless intentionally opting out of automatic completion handling.",
+			"Do not disable notifications unless intentionally opting out of the completion receipt.",
 			`bg_run runs commands with ${userShell()} -c, not as a login shell; write portable POSIX shell syntax and do not assume Bash-only features.`,
 		],
 		parameters: Type.Object({

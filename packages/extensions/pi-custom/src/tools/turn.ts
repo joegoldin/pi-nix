@@ -21,9 +21,9 @@ interface MessageLike {
 	errorMessage?: string;
 }
 
-export function registerRunSummary(pi: ExtensionAPI, config: () => UiConfig, runningShells: () => number): void {
+export function registerRunSummary(pi: ExtensionAPI, config: () => UiConfig, runningShells: () => number, workStart: () => number | false | undefined): void {
 	let startedAt: number | undefined;
-	let pending: Omit<RunSummary, "shells"> | undefined;
+	let pending: { began: number; doneAt: number; failed: boolean } | undefined;
 
 	pi.on("agent_start", () => {
 		startedAt = Date.now();
@@ -38,17 +38,19 @@ export function registerRunSummary(pi: ExtensionAPI, config: () => UiConfig, run
 		// An interrupted run was ended by you, at the keyboard; it needs no reminder.
 		// pi records an Esc either as "aborted" or as an error saying so.
 		if (last?.stopReason === "aborted" || (last?.stopReason === "error" && /\baborted\b/i.test(last.errorMessage ?? ""))) return;
-		const settings = config();
-		const doneAt = Date.now();
-		if (!settings.turnSummary || doneAt - began < settings.turnSummaryMinSeconds * 1000) return;
-		pending = { elapsedMs: doneAt - began, doneAt, failed: last?.stopReason === "error" };
+		pending = { began, doneAt: Date.now(), failed: last?.stopReason === "error" };
 	});
 
 	pi.on("agent_settled", () => {
 		const summary = pending;
 		pending = undefined;
-		if (!summary) return;
-		const full = { ...summary, shells: runningShells() };
+		const start = workStart();
+		if (!summary || start === false) return;
+		const { began, doneAt, failed } = summary;
+		const elapsedMs = doneAt - (start ?? began);
+		const settings = config();
+		if (!settings.turnSummary || elapsedMs < settings.turnSummaryMinSeconds * 1000) return;
+		const full: RunSummary = { elapsedMs, doneAt, failed, shells: runningShells() };
 		pi.sendMessage({ customType: TYPE, content: summaryText(full), display: true, details: full }, { triggerTurn: false });
 	});
 
