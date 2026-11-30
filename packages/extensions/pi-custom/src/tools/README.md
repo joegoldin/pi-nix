@@ -108,12 +108,38 @@ Ctrl+c is unchanged.
 Replaces pi-btw; the independent conversation workflow was inspired by
 [pi-side-chat](https://github.com/nicobailon/pi-side-chat).
 
+## Work results (`work-result.ts`)
+
+In the interactive transcript, the final reply is marked **Result** without
+changing its text. Use **Jump to latest result** above the editor, or `/result`,
+to go to the start of the full reply on the current branch. Navigation uses the
+fullscreen transcript.
+
+When only specific background checks remain, the agent can pass their `bg_run`
+IDs to `work_result_wait`. The panel above the editor tracks progress, job names,
+elapsed time, and outcomes. It leaves tool output and `/jobs` available. Pi wakes
+the agent to reassess once the selected checks finish, or sooner if a selected
+check fails or is killed. The agent can continue investigating and wait for a
+new check; Pi doesn't replay a draft or limit the length of the final reply.
+Select only checks whose results affect the answer, not servers or watchers.
+
+**Show result now** (or `/show-result`) asks for a fresh interim report without
+stopping any jobs. The same fallback applies after five minutes of waiting.
+Jobs handed to the checkpoint still leave receipts when they finish. If an
+interim report left selected checks running, Pi groups their outcomes into one
+review and asks the agent to post an update only if the findings or verification
+changed. A new user request supersedes that review. Jobs outside the checkpoint
+keep their normal notification settings. `/goal` and non-interactive modes keep
+their existing workflow.
+
 ## Run summary (`turn.ts`, `turn-text.ts`)
 
 After a run of at least `turnSummaryMinSeconds` (5 by default, in `/ui`), a dim
 line marks where it ended: `✻ Worked for 57s · done 11:11 AM · 1 shell still
 running`, or `✗ Failed after 57s · …` when the run ended on an error. Interrupted runs get none. It is written once
-pi settles, stays in the transcript, and is filtered out of every model request.
+Pi settles, stays in the transcript, and is filtered out of every model request.
+When a work-result checkpoint spans several model runs, the timer covers the
+whole request, including the wait.
 Claude Code's line after a turn, with its plain verb and not the rotating ones.
 
 Automatic `/goal` continuation prompts are collapsed in the native transcript by
