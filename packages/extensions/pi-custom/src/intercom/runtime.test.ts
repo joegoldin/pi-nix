@@ -34,6 +34,7 @@ function fakePi(sessionName?: string) {
 			pi.entries.push({ type, data });
 		},
 		getSessionName: () => pi.name,
+		getFlag: (_name: string): string | boolean | undefined => undefined,
 	};
 	return pi;
 }

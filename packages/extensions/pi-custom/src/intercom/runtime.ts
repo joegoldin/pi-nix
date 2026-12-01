@@ -17,6 +17,26 @@ import { spawnBrokerIfNeeded } from "./broker/spawn.ts";
 import type { Attachment, Message, MessageControl, MessageReceiptStatus, SessionInfo, SessionRegistration } from "./broker/types.ts";
 import { ClaudeTransport, type InboundMessage, type InboundReceipt } from "./claude/transport.ts";
 import { askTimeoutMs, type IntercomConfig } from "./config.ts";
+import {
+	type Access,
+	acceptClaimed,
+	type ChildBinding,
+	claimGrant,
+	createGrant,
+	defuse,
+	describeScope,
+	discardGrant,
+	GRANT_FLAG,
+	grantNotice,
+	judge,
+	normalizePaths,
+	type ParentGrant,
+	scopeExcess,
+	signClaim,
+	type StaleGrant,
+	takeClaim,
+	type Verdict,
+} from "./delegation.ts";
 import { gitState, handoverBody, handoverMessage } from "./handover.ts";
 import {
 	type ClaudeRow,
@@ -41,6 +61,7 @@ const DEDUPE_MAX = 1000;
 const DEDUPE_MS = 60 * 60 * 1000;
 const RECONNECT_MS = [1000, 2000, 5000, 10000, 30000];
 const WAKE_RESERVATION_MS = 10_000;
+const CLAUDE_OFF_NOTE = "Claude Code peering is off (intercom config claude.enabled).";
 
 export interface ToolResult {
 	content: Array<{ type: "text"; text: string }>;
@@ -57,6 +78,18 @@ export interface SendRequest {
 	retryOf?: string;
 	/** Handovers are always new messages, never inferred replies. */
 	handover?: boolean;
+	/** Sign this as a follow-up under a launch grant this session holds. */
+	grant?: string;
+	paths?: string[];
+	access?: Access;
+}
+
+export interface GrantRequest {
+	/** Set to widen an existing grant; omitted to record a new one. */
+	grant?: string;
+	task?: string;
+	paths?: string[];
+	access?: Access;
 }
 
 interface Entry {
@@ -66,6 +99,10 @@ interface Entry {
 	bodyText: string;
 	/** Whether this answers something we sent, which is what the "replies" policy lets trigger. */
 	isReply: boolean;
+	/** This session's delegation check, shown before anything the peer wrote. */
+	check?: string;
+	/** A verified message from the launching parent continues its assignment, so "replies" lets it trigger too. */
+	delegated?: boolean;
 }
 
 type WaiterTarget = { kind: "pi"; peerId: string; replyTo: string } | { kind: "claude"; address: string; name: string; msgId?: string; held?: boolean };
@@ -77,6 +114,18 @@ function text(t: string, details: Record<string, unknown> = {}): ToolResult {
 
 function fail(t: string, details: Record<string, unknown> = {}): ToolResult {
 	return text(t, { error: true, ...details });
+}
+
+/** Peer-authored text and attachments, with lines imitating this session's delegation check defused. */
+function defused(message: Message): Message {
+	const { attachments } = message.content;
+	return {
+		...message,
+		content: {
+			text: defuse(message.content.text),
+			...(attachments ? { attachments: attachments.map((a) => ({ ...a, name: defuse(a.name), content: defuse(a.content) })) } : {}),
+		},
+	};
 }
 
 function errorText(error: unknown): string {
@@ -147,6 +196,12 @@ export class Intercom {
 	readonly tracker: ReplyTracker;
 	private readonly askMs: number;
 	private readonly previousEnvId = process.env[SESSION_ID_ENV];
+	/** Launch grants this session created, by id. In memory only: they end with the session. */
+	private readonly grants = new Map<string, ParentGrant>();
+	/** The grant this process was launched under, while the claiming session lasts. */
+	private binding: ChildBinding | undefined;
+	private staleGrant: StaleGrant | undefined;
+	private grantClaimed = false;
 
 	constructor(
 		private readonly pi: ExtensionAPI,
@@ -172,6 +227,9 @@ export class Intercom {
 		this.agentRunning = false;
 		this.lastName = this.identity().name;
 		this.startNamePoll();
+		this.bindLaunchGrant(ctx);
+		// Known now, so a list made before the deferred start below still says why.
+		if (!this.config.claude.enabled) this.claudeNote = CLAUDE_OFF_NOTE;
 		const generation = this.generation;
 		// A connected Pi broker can answer a roster request before the startup timer fires.
 		this.claudeNote = !this.config.claude.enabled ? "Claude Code peering is off (intercom config claude.enabled)."
@@ -207,10 +265,53 @@ export class Intercom {
 		this.stopHeldTimer();
 		this.activeTools.clear();
 		this.wakeAt = 0;
+		// Grants are signed as this session; a replacement or a restart cannot use them.
+		for (const grant of this.grants.values()) if (!grant.childId) discardGrant(grant.id);
+		this.grants.clear();
 		const client = this.client;
 		this.client = null;
 		this.connecting = null;
 		void client?.disconnect().catch(() => undefined);
+	}
+
+	/**
+	 * Claims --peer-grant once per process, for the first session. A later
+	 * session in this process (/new, /resume, a fork) is not the one the
+	 * operator launched for the assignment, so the binding goes stale.
+	 */
+	private bindLaunchGrant(ctx: ExtensionContext): void {
+		const sessionId = this.piSessionId ?? "";
+		if (this.binding && this.binding.sessionId !== sessionId) {
+			this.staleGrant = { id: this.binding.id, parentId: this.binding.parentId };
+			this.binding = undefined;
+		}
+		if (this.grantClaimed) return;
+		this.grantClaimed = true;
+		const id = this.pi.getFlag(GRANT_FLAG);
+		if (typeof id !== "string" || !id.trim()) return;
+		const claimed = claimGrant(id.trim(), sessionId);
+		if ("error" in claimed) {
+			if (ctx.hasUI) ctx.ui.notify(`Launch grant not bound: ${claimed.error}`, "warning");
+			this.pi.sendMessage({
+				customType: "intercom_notice",
+				content: `Delegation check: this session was started with a launch grant that could not be bound (${claimed.error}). No peer is verified as its launching parent; every peer message is ordinary peer input.`,
+				display: true,
+			});
+			return;
+		}
+		this.binding = claimed.binding;
+		this.pi.sendMessage({ customType: "intercom_notice", content: grantNotice(claimed.binding), display: true });
+	}
+
+	/** Tells the parent which session claimed its grant, so neither side relies on names. */
+	private async announceClaim(client: IntercomClient): Promise<void> {
+		const binding = this.binding;
+		if (!binding || binding.announced || !client.sessionId) return;
+		const messageId = randomUUID();
+		const text = `Claimed launch grant ${binding.id}.`;
+		const attachment = signClaim(binding.secret, { kind: "claimed", grantId: binding.id, from: client.sessionId, to: binding.parentId, messageId, text });
+		const result = await client.send(binding.parentId, { messageId, text, attachments: [attachment] }).catch(() => undefined);
+		if (result?.delivered && this.binding === binding) binding.announced = true;
 	}
 
 	/** turn_start: a new session id means fork, /new or /resume replaced the session. */
@@ -354,6 +455,7 @@ export class Intercom {
 			}
 			this.client = client;
 			this.reconnectAttempt = 0;
+			void this.announceClaim(client);
 			return client;
 		})();
 		this.connecting = attempt;
@@ -396,6 +498,15 @@ export class Intercom {
 	// ── Claude Code peering ───────────────────────────────────────────────
 
 	private async startClaude(ctx: ExtensionContext, generation: number): Promise<void> {
+		if (!this.config.claude.enabled) {
+			this.claudeNote = CLAUDE_OFF_NOTE;
+			return;
+		}
+		// One-shot runs would be listed only until they exit.
+		if (!ctx.hasUI) {
+			this.claudeNote = "Claude Code sessions are reachable from interactive sessions only.";
+			return;
+		}
 		if (this.claude) return;
 		const claude = new ClaudeTransport({
 			onMessage: (m) => this.fromClaude(m),
@@ -500,8 +611,14 @@ export class Intercom {
 			this.receipt({ from: peer, message }, "acknowledged", "duplicate message id suppressed");
 			return;
 		}
-		const received = { ...message, receiverReceivedAt: now };
 		this.receipt({ from: peer, message }, "receiver_received");
+		const taken = takeClaim(message);
+		if (taken.claim?.kind === "claimed") {
+			this.receipt({ from: peer, message }, "acknowledged", this.grantClaimedBy(peer, taken.message, taken.claim.grantId, taken.claim));
+			return;
+		}
+		const verdict = this.judge(peer, taken.message, taken.claim, taken.malformed);
+		const received = { ...defused(taken.message), receiverReceivedAt: now };
 		const waiter = this.waiter;
 		if (
 			waiter?.kind === "pi" &&
@@ -509,7 +626,7 @@ export class Intercom {
 			(from.id === waiter.peerId || (from.name || from.id).toLowerCase() === waiter.peerId.toLowerCase())
 		) {
 			this.receipt({ from: peer, message }, "acknowledged", "matched reply waiter");
-			waiter.resolve(received);
+			waiter.resolve(verdict ? { ...received, content: { ...received.content, text: `${verdict.line}\n\n${received.content.text}` } } : received);
 			return;
 		}
 		this.tracker.record(peer, received, now);
@@ -520,7 +637,34 @@ export class Intercom {
 			replyCommand: this.config.replyHint && received.expectsReply ? `intercom({ action: "reply", message: "..." })` : undefined,
 			bodyText: `${received.content.text}${formatAttachments(received.content.attachments)}`,
 			isReply: Boolean(received.replyTo),
+			...(verdict ? { check: verdict.line, delegated: verdict.fromParent } : {}),
 		});
+	}
+
+	/** The child's side: judge a message against this session's launch grant, applying a verified amendment. */
+	private judge(peer: PeerRef, message: Message, claim: ReturnType<typeof takeClaim>["claim"], malformed: boolean): Verdict | undefined {
+		const verdict = judge(this.binding, this.staleGrant, this.client?.sessionId ?? this.intercomId ?? "", peer, message, claim, malformed);
+		if (verdict?.amend && this.binding) {
+			this.binding.scope = verdict.amend.scope;
+			if (verdict.amend.task) this.binding.task = verdict.amend.task;
+		}
+		return verdict;
+	}
+
+	/** The parent's side: a child proved it holds a grant's secret, and the broker vouches for its id. */
+	private grantClaimedBy(peer: PeerRef, message: Message, grantId: string, claim: NonNullable<ReturnType<typeof takeClaim>["claim"]>): string {
+		const grant = this.grants.get(grantId);
+		const refused = acceptClaimed(grant, claim, peer, message);
+		if (refused || !grant) return `launch grant claim ignored: ${refused ?? "unknown grant"}`;
+		this.pi.sendMessage(
+			{
+				customType: "intercom_notice",
+				content: `Launch grant ${grant.id} (${describeScope(grant.scope)}) was claimed by session ${peer.id} (${peer.name ?? "unnamed"}, ${peer.cwd}). Address follow-ups to that id with grant "${grant.id}" and the paths each one covers.`,
+				display: true,
+			},
+			{ deliverAs: "steer" },
+		);
+		return "launch grant claimed";
 	}
 
 	private fromClaude(m: InboundMessage): void {
@@ -536,7 +680,8 @@ export class Intercom {
 		};
 		if (this.duplicate(peer.id, m.msgId, now)) return;
 		// Claude has no reply ids; every message from a peer we can answer is an ask.
-		const message: Message = { id: m.msgId, timestamp: now, receiverReceivedAt: now, expectsReply: Boolean(m.address), content: { text: m.body } };
+		const message: Message = { id: m.msgId, timestamp: now, receiverReceivedAt: now, expectsReply: Boolean(m.address), content: { text: defuse(m.body) } };
+		const verdict = this.judge(peer, message, undefined, false);
 		const waiter = this.waiter;
 		if (waiter?.kind === "claude" && m.address === waiter.address) {
 			waiter.resolve(message);
@@ -547,8 +692,9 @@ export class Intercom {
 			from: peer,
 			message,
 			replyCommand: this.config.replyHint && m.address ? `intercom({ action: "reply", message: "..." })` : undefined,
-			bodyText: m.body,
+			bodyText: message.content.text,
 			isReply: Boolean(m.address && this.claude?.recentSends().some((s) => s.address === m.address)),
+			...(verdict ? { check: verdict.line } : {}),
 		});
 	}
 
@@ -616,7 +762,7 @@ export class Intercom {
 
 	private triggers(entry: Entry, force: boolean): boolean {
 		if (force || this.config.inboundTrigger === "always") return true;
-		return this.config.inboundTrigger === "replies" && entry.isReply;
+		return this.config.inboundTrigger === "replies" && (entry.isReply || entry.delegated === true);
 	}
 
 	private inject(entry: Entry, delivery: "trigger" | "steer", force = false): void {
@@ -626,8 +772,8 @@ export class Intercom {
 				? `intercom({ action: "reply", replyTo: ${JSON.stringify(message.id)}, message: "..." })`
 				: entry.replyCommand;
 		this.tracker.queueTurn({ from: entry.from, message, receivedAt: Date.now() });
-		const sender = entry.from.name || entry.from.id.slice(0, 8);
-		const where = entry.from.transport === "claude" ? "Claude Code" : entry.from.cwd;
+		const sender = defuse(entry.from.name || entry.from.id.slice(0, 8));
+		const where = entry.from.transport === "claude" ? "Claude Code" : defuse(entry.from.cwd);
 		const hint = replyCommand ? `\n\nTo reply, use the intercom tool: ${replyCommand}` : "";
 		const trigger = delivery === "trigger" && this.triggers(entry, force);
 		const startTurn = trigger && !this.wakePending() && this.ctx?.isIdle();
@@ -635,9 +781,9 @@ export class Intercom {
 		this.pi.sendMessage(
 			{
 				customType: "intercom_message",
-				content: `**From ${sender}** (${where})${hint}\n\n_${deliveryMetadata(message)}_\n\n${entry.bodyText}`,
+				content: `${entry.check ? `${entry.check}\n\n` : ""}**From ${sender}** (${where})${hint}\n\n_${deliveryMetadata(message)}_\n\n${entry.bodyText}`,
 				display: true,
-				details: { from: entry.from, message, replyCommand, bodyText: entry.bodyText },
+				details: { from: entry.from, message, replyCommand, bodyText: entry.bodyText, ...(entry.check ? { check: entry.check } : {}) },
 			},
 			startTurn ? { triggerTurn: true } : trigger ? undefined : { deliverAs: "steer" },
 		);
@@ -648,6 +794,18 @@ export class Intercom {
 	// ── outbound: what the tool and commands call ─────────────────────────
 
 	async livePeers() { return (await this.connect()).listSessions(); }
+
+	/** Why a launch cannot carry this grant, or undefined when this session holds it unclaimed. */
+	grantUnlaunchable(id: string): string | undefined {
+		const grant = this.grants.get(id);
+		if (!grant) return `This session holds no launch grant ${id}; record one with action "grant" first.`;
+		if (grant.childId) return `Launch grant ${id} was already claimed by ${grant.childId}; record a new grant for another child.`;
+	}
+
+	/** The session that claimed this grant, once its claim proof has arrived. */
+	grantChild(id: string): string | undefined {
+		return this.grants.get(id)?.childId;
+	}
 
 	async sendStop(target: SessionInfo, attachment: Attachment) {
 		return (await this.connect()).send(target.id, {text: "", attachments: [attachment], pinnedEpoch: target.endpointEpoch});
@@ -729,6 +887,9 @@ export class Intercom {
 			}
 			const inferred = request.replyTo || request.handover ? null : this.tracker.uniqueAskFrom(peer.id, peer.name);
 			const replyTo = request.replyTo ?? inferred?.message.id;
+			const messageId = randomUUID();
+			const signed = this.signFollowUp(request, peer, messageId, roster.self.cwd);
+			if (typeof signed === "string") return fail(signed);
 			const attachmentText = formatAttachments(request.attachments);
 			if (!replyTo && !(await this.confirm(ctx, label, `${request.message}${attachmentText}`))) return text("Message cancelled by user");
 			if (request.handover && signal?.aborted) return fail("Handover was cancelled before delivery.");
@@ -743,8 +904,9 @@ export class Intercom {
 
 			const client = await this.connect();
 			const result = await client.send(target.session.id, {
+				messageId,
 				text: request.message,
-				attachments: request.attachments,
+				attachments: signed ? [...(request.attachments ?? []), signed] : request.attachments,
 				replyTo,
 				supersedes: request.supersedes,
 				retryOf: request.retryOf,
@@ -831,6 +993,9 @@ export class Intercom {
 			const label = request.to ?? peerLabel(target);
 			if (target.transport === "pi" && target.session.id === roster.self.id) return fail("Cannot message the current session");
 			if (this.waiter) return fail("Already waiting for a reply");
+			questionId = randomUUID();
+			const signed = this.signFollowUp(request, targetPeer(target), questionId, roster.self.cwd);
+			if (typeof signed === "string") return fail(signed);
 			const attachmentText = formatAttachments(request.attachments);
 
 			if (target.transport === "claude") {
@@ -851,13 +1016,12 @@ export class Intercom {
 			}
 
 			const client = await this.connect();
-			questionId = randomUUID();
 			const id = questionId;
 			const { promise, waiter } = this.waitFor({ kind: "pi", peerId: target.session.id, replyTo: id }, signal, () => client.cancelAsk(id));
 			const sent = await client.send(target.session.id, {
 				messageId: id,
 				text: request.message,
-				attachments: request.attachments,
+				attachments: signed ? [...(request.attachments ?? []), signed] : request.attachments,
 				replyTo: request.replyTo,
 				expectsReply: true,
 				supersedes: request.supersedes,
@@ -887,10 +1051,13 @@ export class Intercom {
 		}
 	}
 
-	async reply(request: { to?: string; replyTo?: string; message: string; attachments?: Attachment[] }): Promise<ToolResult> {
+	async reply(request: { to?: string; replyTo?: string; message: string; attachments?: Attachment[]; grant?: string; paths?: string[]; access?: Access }): Promise<ToolResult> {
 		try {
 			const context = this.tracker.resolve({ to: request.to, replyTo: request.replyTo });
 			const label = context.from.name || context.from.id;
+			const messageId = randomUUID();
+			const signed = this.signFollowUp(request, context.from, messageId, this.ctx?.cwd ?? "/");
+			if (typeof signed === "string") return fail(signed);
 			if (context.from.transport === "claude") {
 				const row = this.claudeRows.find((r) => r.address === context.from.address) ?? {
 					sessionId: "",
@@ -906,7 +1073,12 @@ export class Intercom {
 			}
 			const client = await this.connect();
 			if (context.from.id === client.sessionId) return fail("Cannot message the current session");
-			const result = await client.send(context.from.id, { text: request.message, attachments: request.attachments, replyTo: context.message.id });
+			const result = await client.send(context.from.id, {
+				messageId,
+				text: request.message,
+				attachments: signed ? [...(request.attachments ?? []), signed] : request.attachments,
+				replyTo: context.message.id,
+			});
 			if (!result.delivered) {
 				const closedAsk = isClosedAsk(result);
 				if (closedAsk || result.code === "E_TARGET_NOT_FOUND") this.tracker.dismiss(context.message.id);
@@ -924,6 +1096,104 @@ export class Intercom {
 		} catch (error) {
 			return fail(`Failed to reply: ${errorText(error)}`);
 		}
+	}
+
+	/**
+	 * Signs a follow-up under a grant this session created, or says why not.
+	 * Undefined when no grant was named: an ordinary message. A follow-up may
+	 * name no paths (the child then asks which apply) but never more than the
+	 * grant; widening goes through grant(), which asks the operator.
+	 */
+	private signFollowUp(request: Pick<SendRequest, "grant" | "paths" | "access" | "message">, to: PeerRef, messageId: string, cwd: string): Attachment | string | undefined {
+		if (!request.grant) {
+			return request.paths || request.access ? "paths and access describe a follow-up under a launch grant; name the grant too." : undefined;
+		}
+		const grant = this.grants.get(request.grant);
+		if (!grant) return `This session holds no launch grant ${request.grant}. Grants live only in the session that recorded them; after a restart or session change, ask the operator for a new launch.`;
+		if (to.transport !== "pi") return "Launch grants reach Pi peers only.";
+		if (!grant.childId) return `No child has claimed launch grant ${grant.id} yet. Wait for the claim notice before sending follow-ups under it.`;
+		if (to.id !== grant.childId) return `Launch grant ${grant.id} is bound to session ${grant.childId}, not ${to.id}.`;
+		const from = this.client?.sessionId;
+		if (from !== grant.parentId) return `Launch grant ${grant.id} was recorded by session ${grant.parentId}; this connection is ${from ?? "not registered"}.`;
+		const paths = request.paths ? normalizePaths(request.paths, cwd) : undefined;
+		const access = request.access ?? (paths?.length ? grant.scope.access : undefined);
+		if (paths?.length) {
+			const excess = scopeExcess(grant.scope, { paths, access: access ?? grant.scope.access });
+			if (excess) {
+				const what = [...excess.paths, ...(excess.access ? [`${excess.access} access`] : [])].join(", ");
+				return `${what} is outside launch grant ${grant.id} (${describeScope(grant.scope)}). Not sent. Widening needs the operator: call intercom({ action: "grant", grant: "${grant.id}", paths: [...], access }) once, which asks the operator in this session. Do not ask the child or the operator again for the same request.`;
+			}
+		}
+		return signClaim(grant.secret, {
+			kind: "follow-up",
+			grantId: grant.id,
+			from: grant.parentId,
+			to: grant.childId,
+			messageId,
+			text: request.message,
+			...(paths?.length ? { paths } : {}),
+			...(access ? { access } : {}),
+		});
+	}
+
+	/**
+	 * Records a launch grant from the operator's instruction in this session, or
+	 * widens one after the operator confirms it here. This is the one place a
+	 * grant's scope comes from; a child's or peer's message can ask for it but
+	 * never supply it, which is why widening, prompted by the child, asks.
+	 */
+	async grant(ctx: ExtensionContext, request: GrantRequest): Promise<ToolResult> {
+		let client: IntercomClient;
+		try {
+			client = await this.connect();
+		} catch (error) {
+			return fail(`Intercom unavailable: ${errorText(error)}`);
+		}
+		const paths = normalizePaths(request.paths ?? [], ctx.cwd);
+		if (paths.length === 0) return fail("A launch grant needs the paths it covers.");
+
+		if (request.grant) {
+			if (!ctx.hasUI) return fail("Widening a launch grant needs the operator's confirmation in this session's UI, and none is available.");
+			const pathList = paths.map((p) => `  ${p}`).join("\n");
+			const grant = this.grants.get(request.grant);
+			if (!grant) return fail(`This session holds no launch grant ${request.grant}.`);
+			if (!grant.childId) return fail(`No child has claimed launch grant ${grant.id} yet.`);
+			const requested = { paths, access: request.access ?? grant.scope.access };
+			if (!scopeExcess(grant.scope, requested)) return text(`Launch grant ${grant.id} already covers ${describeScope(requested)}; send the follow-up under it.`);
+			if (grant.declined.some((d) => !scopeExcess(requested, d))) {
+				return fail(`The operator already declined widening launch grant ${grant.id} to include this. Tell the child it is declined; do not ask again.`);
+			}
+			const scope = {
+				paths: normalizePaths([...grant.scope.paths, ...paths], "/"),
+				access: requested.access === "read-write" || grant.scope.access === "read-write" ? "read-write" as const : "read-only" as const,
+			};
+			const ok = await ctx.ui.confirm(
+				"Widen a launched child's grant",
+				`Grant ${grant.id}\nTask: ${grant.task}\nNow: ${describeScope(grant.scope)}\nAdd (${requested.access}):\n${pathList}\n\nThe child may then act on verified follow-ups within the wider scope without asking again. Its own tool checks still apply.`,
+			);
+			if (!ok) {
+				grant.declined.push(requested);
+				return text(`The operator declined widening launch grant ${grant.id}. Tell the child the request is declined; do not ask again.`, { declined: true });
+			}
+			const messageId = randomUUID();
+			const body = `Launch grant ${grant.id} widened by the operator to ${describeScope(scope)}.`;
+			const attachment = signClaim(grant.secret, { kind: "amend", grantId: grant.id, from: grant.parentId, to: grant.childId, messageId, text: body, paths: scope.paths, access: scope.access });
+			const result = await client.send(grant.childId, { messageId, text: body, attachments: [attachment] });
+			if (!result.delivered) return fail(`The operator approved, but the child did not receive the amendment: ${result.reason ?? "it may have exited"}. The grant is unchanged.`, deliveryDetails(result));
+			grant.scope = scope;
+			return text(`${body} The child has been told.`, { grant: { id: grant.id, scope }, ...deliveryDetails(result) });
+		}
+
+		const task = request.task?.trim();
+		if (!task) return fail("A launch grant needs the task it is for.");
+		if (!request.access) return fail("A launch grant needs access: \"read-only\" or \"read-write\".");
+		const scope = { paths, access: request.access };
+		const grant = createGrant(client.sessionId!, task, scope);
+		this.grants.set(grant.id, grant);
+		return text(
+			`Launch grant ${grant.id} recorded (${describeScope(scope)}). Launch the child as ordinary pi with the native flag --peer-grant ${grant.id} within 15 minutes; one session can claim it. You will be told the child's session id when it does. Send follow-ups to that id with grant: "${grant.id}" and the paths each covers.`,
+			{ grant: { id: grant.id, scope, task }, launchArgs: [`--${GRANT_FLAG}`, grant.id] },
+		);
 	}
 
 	/** The current completion call may finish; other local conversations may not. */

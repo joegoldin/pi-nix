@@ -40,6 +40,7 @@ in
   permissions-upstream = import ./permissions-upstream-test.nix args;
   intercom-hardening = import ./intercom-hardening-test.nix args;
   intercom-smoke = import ./intercom-smoke-test.nix args;
+  intercom-delegation = import ./intercom-delegation-test.nix args;
   messaging-option = import ./messaging-option-test.nix args;
   prompt-fragment-inventory = import ./prompt-lint.nix args;
   pi-patches = pkgs.runCommand "pi-thinking-display-test" { nativeBuildInputs = [ pkgs.bun ]; } ''

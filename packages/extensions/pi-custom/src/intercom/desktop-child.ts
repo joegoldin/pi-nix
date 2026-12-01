@@ -8,6 +8,7 @@ import { newOwner, OWNER, stopReceipt } from "./desktop-stop.ts";
 import type { Intercom } from "./runtime.ts";
 import { rexId, type SessionInfo } from "./broker/types.ts";
 import { registerTrackedChildReconciliation } from "./tracked-child.ts";
+import { GRANT_FLAG } from "./delegation.ts";
 
 const OPEN = "pi-custom:desktop-child-open", CLOSED = "pi-custom:desktop-child-closed";
 const exec = promisify(execFile);
@@ -30,7 +31,7 @@ function record(value: unknown): value is Record {
 }
 
 /** Restored records are observations; signing keys never enter the transcript or the child. */
-export function registerDesktopChildren(pi: ExtensionAPI, runtime: () => Pick<Intercom, "livePeers" | "sendStop"> | null) {
+export function registerDesktopChildren(pi: ExtensionAPI, runtime: () => Pick<Intercom, "livePeers" | "sendStop" | "grantUnlaunchable" | "grantChild"> | null) {
 	let parent: string | undefined, active = new Map<string, Record>(), tail = Promise.resolve();
 	const owned = new Map<string, {key: KeyObject; peer: SessionInfo; record: Record}>();
 	pi.registerFlag(OWNER, {type: "string", description: "Disposable worker lifecycle binding (public; never permission authority)."});
@@ -52,15 +53,17 @@ export function registerDesktopChildren(pi: ExtensionAPI, runtime: () => Pick<In
 		if (rexId(r.instance_id) && rexId(r.session_id, "session") && rexId(r.window_id, "window") && rexId(r.block_id, "block") && r.block_id === process.env.REX_BLOCK)
 			return {server: r.instance_id, session: r.session_id, window: r.window_id, opener: r.block_id};
 	};
-	async function open(ctx: ExtensionContext, cwd?: string, model?: string) {
+	async function open(ctx: ExtensionContext, cwd?: string, model?: string, grant?: string) {
 		if (ctx.mode !== "tui" || !ctx.hasUI) throw new Error("Tracked launch needs interactive Rex");
 		const rt = runtime(), loc = await location();
 		if (!rt || !loc) throw new Error("No live Rex parent");
 		if (model && !/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/.test(model)) throw new Error("Invalid worker model");
+		const unlaunchable = grant === undefined ? undefined : rt.grantUnlaunchable(grant);
+		if (unlaunchable) throw new Error(unlaunchable);
 		restore(ctx);
 		const id = ctx.sessionManager.getSessionId(), generation = randomUUID(), child = randomUUID();
 		const {flag, privateKey} = newOwner(id, child);
-		const raw = await rex("split", "-s", loc.session, "-b", loc.opener, "--focus=false", "--shell=none", "--cwd", resolve(ctx.cwd, cwd ?? "."), "--json", "--", "pi", "--session-id", child, "--peer-auto-exit", `--${OWNER}`, flag, ...(model ? ["--model", model] : []));
+		const raw = await rex("split", "-s", loc.session, "-b", loc.opener, "--focus=false", "--shell=none", "--cwd", resolve(ctx.cwd, cwd ?? "."), "--json", "--", "pi", "--session-id", child, "--peer-auto-exit", `--${OWNER}`, flag, ...(grant ? [`--${GRANT_FLAG}`, grant] : []), ...(model ? ["--model", model] : []));
 		if (!raw || typeof raw !== "object" || !("anchor_id" in raw) || raw.anchor_id !== loc.opener || !("block_ids" in raw) || !Array.isArray(raw.block_ids) || raw.block_ids.length !== 1) throw new Error("Unknown placement; inspect Rex before retrying");
 		const r = {...loc, parent: id, generation, child, block: raw.block_ids[0]};
 		if (!record(r) || id !== ctx.sessionManager.getSessionId() || id !== parent) throw new Error("Parent changed; inspect Rex before retrying");
@@ -74,7 +77,13 @@ export function registerDesktopChildren(pi: ExtensionAPI, runtime: () => Pick<In
 				const info = await rex("api", "call", "-s", loc.session, "com.superlogical.terminal.process", JSON.stringify({block_id: r.block}));
 				if (info && typeof info === "object" && "child" in info && info.child && typeof info.child === "object" && "pid" in info.child && info.child.pid === peer.pid && parent === id && ctx.sessionManager.getSessionId() === id) {
 					owned.set(child, {key: privateKey, peer, record: r});
-					return `Started ${child} in ${r.block}. Send the assignment to pi:${child} using Intercom. Completion to ${id} defaults to graceful exit.`;
+					if (!grant) return `Started ${child} in ${r.block}. Send the assignment to pi:${child} using Intercom. Completion to ${id} defaults to graceful exit.`;
+					// The claim proof follows registration; wait briefly so the brief can be signed.
+					const claimBy = Date.now() + 5000;
+					while (rt.grantChild(grant) !== child && Date.now() < claimBy && !ctx.signal?.aborted) await delay(100);
+					return rt.grantChild(grant) === child
+						? `Started ${child} in ${r.block} under launch grant ${grant}, which it claimed. Send the assignment to pi:${child} with grant "${grant}" and the paths it covers. Completion to ${id} defaults to graceful exit.`
+						: `Started ${child} in ${r.block}, but it has not claimed launch grant ${grant} yet. Wait for the claim notice before sending under the grant; without it, messages are ordinary peer input.`;
 				}
 			}
 			await delay(150);

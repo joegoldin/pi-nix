@@ -16,6 +16,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "./config.ts";
+import { GRANT_FLAG } from "./delegation.ts";
 import { type InboundDetails, messageComponent } from "./render.ts";
 import { Intercom, type ToolResult } from "./runtime.ts";
 import { registerIntercomTool } from "./tool.ts";
@@ -50,6 +51,10 @@ export default function intercom(pi: ExtensionAPI, workBlockers: () => string[] 
 
 	const desktop = process.env.REX_BLOCK ? registerDesktopChildren(pi, () => runtime) : undefined;
 	registerIntercomTool(pi, () => runtime, workBlockers, desktop);
+	pi.registerFlag(GRANT_FLAG, {
+		type: "string",
+		description: "Launch grant id from the parent that started this Pi. Binds this session, once, to that parent and the scope the operator gave it. Grants no tool permissions.",
+	});
 
 	pi.registerMessageRenderer("intercom_message", (message, options, theme) => {
 		const details = message.details as InboundDetails | undefined;

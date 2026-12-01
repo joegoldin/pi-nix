@@ -16,7 +16,8 @@ Nothing is registered unless `intercom/config.json` exists; pi-nix's
 
 `intercom` keeps pi-intercom's actions: `list`, `list-cwd`,
 `send`, `ask` (blocks for the reply), `reply`, `pending`, `handover`, `cancel`,
-`status`, and adds `complete` for cooperative peer completion. `list` shows pi sessions and Claude Code sessions in separate
+`status`, and adds `complete` for cooperative peer completion and `grant` for
+launch grants (below). `list` shows pi sessions and Claude Code sessions in separate
 sections. A `to` is resolved by exact id, then by name across both lists, then
 by id prefix; `pi:<name>` or `claude:<name>` picks one when both lists hold the
 name, and a `uds:` address is always Claude's.
@@ -86,7 +87,8 @@ Messages render as a rounded box headed by the sender (ctrl+o expands).
 ## Disposable desktop workers
 
 Ask Pi for a worker. It calls `intercom({action: "spawn", cwd})` and sends the
-assignment to the returned full Pi ID. No slash command is needed. This is
+assignment to the returned full Pi ID. With a launch grant (below) it passes
+`grant` too, so the worker can act on the parent's follow-ups within that scope. No slash command is needed. This is
 ordinary Pi in an unfocused Rex split, not a fork of your transcript or ledger.
 A successful `complete` to the original parent defaults to graceful exit after
 settlement. New work, an inspected (focused) pane or unknown focus keeps it
@@ -105,6 +107,8 @@ without a watcher, but cannot adopt a replacement endpoint or recover a signing
 key from transcript data. If startup times out, inspect Rex before retrying.
 Run `bun tests/intercom/desktop-child-smoke.ts` with Rex and the Pi SDK installed
 to exercise both shutdown paths on a private Unix socket with a local test provider.
+`tests/intercom/desktop-child-grant-smoke.ts` does the same for a spawn under a
+launch grant.
 
 ## Session identity
 
@@ -117,7 +121,45 @@ the session.
 
 There is no child-plugin identity claim, result/control relay or supervisor
 channel. A peer is an independent session, not a managed child. Each session owns
-its permissions, and peer-authored messages remain untrusted input.
+its permissions, and peer-authored messages remain untrusted input, with the one
+exception below.
+
+## Launch grants
+
+A parent launching a child Pi for an operator-authorized task records the
+scope once, so the operator is not asked again for each follow-up
+([`delegation.ts`](delegation.ts)):
+
+1. `intercom({ action: "grant", message: task, paths, access })` records the
+   scope the operator stated in the parent's conversation, without a dialog,
+   writes a 0600 grant file under `intercom/grants/`, and returns `launchArgs`
+   (`--peer-grant <id>`).
+2. The child is launched with `intercom({ action: "spawn", grant })`, which
+   adds the flag to the Rex split and waits briefly for the claim, or as
+   ordinary `pi` with the flag through any other launcher. At its first
+   session start it claims the file by renaming it away: one claimer, within
+   15 minutes. It then sends the parent a claim proof, and the parent learns
+   the child's id without a rendezvous token.
+3. `send`, `ask` or `reply` with `grant` and `paths` signs a follow-up with the
+   grant's secret, which now lives only in the two processes. The parent
+   refuses paths or access beyond the grant.
+4. The child puts a `Delegation check:` line first, above the sender header. It
+   is verified only when the broker-stamped sender is the parent's session id
+   and the proof matches this message, recipient and grant. Lines that imitate
+   it in peer text, names or attachments are defused. A verified message may
+   start a turn under `replies`.
+5. Widening is `grant` with `grant: <id>`: one operator confirmation in the
+   parent, then a signed amendment to the child. A declined widening is not
+   asked again.
+
+Missing scope, an unclaimed or already-claimed grant, a restarted or replaced
+session on either side, or a later session reusing a name or id all fail
+closed: the message is an ordinary peer message. A grant records intent and
+grants no tool permission; the child's checks, denials and approvals are
+unchanged. Claude Code peers cannot carry grants. Paths are compared
+lexically, not through symlinks. Like the rest of the channel, this does not
+defend against another process running as the same user that reads the
+grant file before the child claims it.
 
 ## Config
 
@@ -185,6 +227,7 @@ one 300-second deadline. Intercom messages are never candidate answers.
 | `index.ts` | Registration, commands, message renderer |
 | `runtime.ts` | Lifecycle, both transports, inbox, tool actions |
 | `completion.ts` | Completion reports and consented, idle-only graceful exit |
+| `delegation.ts` | Launch grants: grant files, claim, proofs, scope and the delegation check |
 | `tool.ts` | The tool schema and dispatch |
 | `peers.ts` | Rosters, target resolution, list text (pure) |
 | `reply-tracker.ts` | Which asks are owed an answer (pure) |

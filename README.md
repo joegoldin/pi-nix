@@ -417,6 +417,18 @@ credential to check, so presence on the socket cannot be refused.
 tells the model that the name a message arrives under is a claim rather than a
 fact.
 
+The one message that can be more than a claim is a follow-up from a parent
+that launched this session under a launch grant: the scope the operator gave
+the parent, passed to the child as `--peer-grant` (by `spawn` or any other
+launcher), and checked on every message by a secret only the two processes
+hold. Such a
+follow-up is marked verified, may start a turn under `replies`, and is acted on
+within its scope without asking the operator again. It grants no tool
+permission. An ordinary peer, a later session reusing the parent's name or ID,
+or a restarted session on either side gets the ordinary treatment. See
+[the intercom README](packages/extensions/pi-custom/src/intercom/README.md#launch-grants);
+`checks.intercom-delegation` runs it through real Pi processes.
+
 `brokerCommand` is written as a bun store path with empty `brokerArgs`, so the
 broker runs as `bun broker.ts` under a known interpreter whatever `package` a
 consumer sets, and it is the same bun `messagingRuntimeInputs` puts in the jail.
