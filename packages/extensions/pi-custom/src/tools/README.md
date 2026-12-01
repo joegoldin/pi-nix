@@ -123,8 +123,9 @@ check fails or is killed. The agent can continue investigating and wait for a
 new check; Pi doesn't replay a draft or limit the length of the final reply.
 Select only checks whose results affect the answer, not servers or watchers.
 
-**Show result now** (or `/show-result`) asks for a fresh interim report without
-stopping any jobs. The same fallback applies after five minutes of waiting.
+While the panel is waiting on a job, press **Alt+R** (Option+R on macOS) to
+show an interim report without stopping any jobs. The same fallback applies
+after five minutes of waiting.
 Jobs handed to the checkpoint still leave receipts when they finish. If an
 interim report left selected checks running, Pi groups their outcomes into one
 review and asks the agent to post an update only if the findings or verification

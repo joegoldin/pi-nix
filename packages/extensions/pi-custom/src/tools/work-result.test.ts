@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { registerWorkResult } from "./work-result.ts";
 import type { TaskSnapshot } from "./bg-format.ts";
 
@@ -17,12 +18,17 @@ function harness(waitMs?: number) {
 	const notices: string[] = [];
 	let widget: { render(width: number): string[]; handleMouse(event: any): unknown };
 	let execute: Function;
+	let editorInput: ((data: string) => { consume?: boolean } | undefined) | undefined;
 	let goal = false;
 	let idle = true;
 	const ctx = { mode: "tui", isIdle: () => idle, hasPendingMessages: () => false,
 		sessionManager: { getBranch: () => branch, getEntry: (id: string) => branch.find(entry => entry.id === id) },
 		ui: {
-			setWidget(_key: string, factory?: Function) { if (factory) widget = factory({ requestRender() {} }, { fg: (_color: string, text: string) => text }); },
+			onEditorInput(handler: NonNullable<typeof editorInput>) {
+				editorInput = handler;
+				return () => { editorInput = undefined; };
+			},
+			setWidget(_key: string, factory?: Function) { if (factory) widget = factory({ requestRender() {} }, { fg: (_color: string, text: string) => text, bold: (text: string) => text }); },
 			notify: (text: string) => notices.push(text), scrollToSessionEntry: (id: string) => { jumps.push(id); return true; },
 		},
 	};
@@ -54,9 +60,11 @@ function harness(waitMs?: number) {
 			branch.push({ type: "message", id, message });
 			emit("turn_end", { message, messageEntryId: id, outcome: "completed" });
 		},
+		commands,
 		command: (name: string) => commands.get(name)?.("", ctx),
+		key: (data: string) => editorInput?.(data),
 		rows: (width = 80) => widget!.render(width),
-		click: (y: number) => widget!.handleMouse({ type: "click", button: "left", y, x: 0 }),
+		click: (y: number, x = 0) => widget!.handleMouse({ type: "click", button: "left", y, x }),
 		shutdown: () => emit("session_shutdown"),
 	};
 }
@@ -104,7 +112,7 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 	} finally { h.shutdown(); }
 });
 
-for (const cause of ["click", "deadline"] as const) {
+for (const cause of ["hotkey", "deadline"] as const) {
 	test(`${cause} publishes an interim report and gets one material-change review without holding the result open`, async () => {
 		const h = harness(cause === "deadline" ? 5 : undefined);
 		try {
@@ -112,13 +120,24 @@ for (const cause of ["click", "deadline"] as const) {
 			h.jobs.started(task("slow"));
 			await h.wait(["slow"]);
 			h.finish();
-			if (cause === "click") {
+			if (cause === "hotkey") {
+				expect(h.commands.has("show-result")).toBe(false);
 				h.emit("ui_prompt_start");
 				expect(h.rows().join(" ")).toContain("Waiting for you");
 				expect(h.rows().join(" ")).not.toContain("Show result now");
+				expect(h.key("\x1br")).toBeUndefined();
 				h.emit("ui_prompt_end");
-				const action = h.rows().findIndex(row => row.includes("Show result now"));
-				expect(h.click(action)).toEqual({ handled: true, render: true });
+				expect(h.rows(1).every(row => visibleWidth(row) <= 1)).toBe(true);
+				expect(h.rows(24).every(row => visibleWidth(row) === 24)).toBe(true);
+				const rows = h.rows();
+				const action = rows.findIndex(row => row.includes("Alt+R · Show result now"));
+				expect(action).toBeGreaterThan(0);
+				expect(rows[0]).toStartWith("╭");
+				expect(rows.at(-1)).toEndWith("╯");
+				expect(h.click(action, 2)).toBeUndefined();
+				expect(h.key("r")).toBeUndefined();
+				expect(h.key("\x1br")).toEqual({ consume: true });
+				expect(h.key("\x1br")).toBeUndefined();
 			} else {
 				await Bun.sleep(20);
 			}
@@ -136,9 +155,9 @@ for (const cause of ["click", "deadline"] as const) {
 			expect(h.sent).toHaveLength(3);
 			expect(h.sent[2].message.content).toContain("Only if they materially change");
 			h.start("custom");
-			if (cause === "click") h.answer("update", "The wider check failed; this changes the verification result.");
+			if (cause === "hotkey") h.answer("update", "The wider check failed; this changes the verification result.");
 			h.finish();
-			if (cause === "click") {
+			if (cause === "hotkey") {
 				expect(h.sent.at(-1)?.message.details).toEqual({ entryId: "update", kind: "update" });
 			} else {
 				expect(h.sent).toHaveLength(3);

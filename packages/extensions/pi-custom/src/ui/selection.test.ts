@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { CustomEditor } from "@earendil-works/pi-coding-agent";
-import { Box, Container, Markdown, ScrollView, Text, TuiAltScreen, VStack } from "@earendil-works/pi-tui";
+import { BashExecutionComponent, CustomEditor, initTheme } from "@earendil-works/pi-coding-agent";
+import { Box, Container, Markdown, ScrollView, Text, TuiAltScreen, VStack, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { Framed } from "./frame.ts";
 import { createPromptEditor } from "./editor.ts";
 
@@ -83,6 +83,36 @@ test("owned tool frames are excluded, while identical characters in the tool pay
 	const inner = new Text(text, 0, 0);
 	const framed = new Framed(inner, "Tool result", { fg: (_slot: string, value: string) => value, bold: identity } as never);
 	expect((await copyConversation(framed)).text).toBe(text);
+});
+
+test("native shell frames retain live status and theme colors without adding borders to copied output", async () => {
+	initTheme("dark");
+	const tui = { requestRender() {} } as never;
+	const shell = new BashExecutionComponent("printf fixture", tui);
+	const privateShell = new BashExecutionComponent("sleep 5", tui, true);
+	try {
+		const width = 36;
+		const running = shell.render(width);
+		const hidden = privateShell.render(width);
+		expect(stripTerminalSequences(running[1]!)).toMatch(/^╭ Shell ─+╮$/);
+		expect(running[1]).not.toBe(hidden[1]);
+		expect(stripTerminalSequences(running.join("\n"))).toContain("Running...");
+		expect(running.slice(1).every(line => visibleWidth(line) === width)).toBe(true);
+		shell.appendOutput("literal │ fixture line");
+		shell.setComplete(7, false);
+		shell.setExpanded(true);
+		const copied = (await copyConversation(shell, width, 10)).text;
+		expect(copied).toContain("literal │ fixture line");
+		expect(copied).toContain("(exit 7)");
+		expect(copied).not.toMatch(/[╭╮╰╯]/);
+		expect(shell.getOutput()).toBe("literal │ fixture line");
+		privateShell.setComplete(undefined, true);
+		expect(stripTerminalSequences(privateShell.render(32).join("\n"))).toContain("(cancelled)");
+		expect(privateShell.render(3).every(line => visibleWidth(line) <= 3)).toBe(true);
+	} finally {
+		shell.setComplete(7, false);
+		privateShell.setComplete(undefined, true);
+	}
 });
 
 test("partial conversation selections join only selected fragments, including wide graphemes", async () => {

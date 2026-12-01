@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { WorkResultJobs } from "./bg.ts";
 import { formatNotification, type TaskSnapshot } from "./bg-format.ts";
-import { oneLine, workResultWidget } from "./work-result-ui.ts";
+import { oneLine, SHOW_RESULT_KEY, workResultWidget } from "./work-result-ui.ts";
 
 const MARK = "pi-custom:work-result";
 const WAKE = "pi-custom:work-result-review";
@@ -53,6 +53,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	let busy = false;
 	let prompting = false;
 	let repaint: (() => void) | undefined;
+	let unsubscribeKey: (() => void) | undefined;
 	let tick: ReturnType<typeof setInterval> | undefined;
 	let summaryStart: number | false | undefined;
 	let latest: ResultMark | undefined;
@@ -132,10 +133,6 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	}
 
 	pi.registerCommand("result", { description: "Jump to the start of the latest work result", handler: async (_args, ctx) => jump(ctx) });
-	pi.registerCommand("show-result", {
-		description: "Stop waiting and show an interim result without stopping any jobs",
-		handler: async (_args, ctx) => { if (!showNow("requested")) ctx.ui.notify("No result is waiting for jobs.", "info"); },
-	});
 
 	pi.registerTool({
 		name: "work_result_wait",
@@ -258,7 +255,13 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	}));
 	pi.on("session_start", (_event, ctx) => {
 		ctxRef = ctx;
+		unsubscribeKey?.();
+		unsubscribeKey = undefined;
 		if (ctx.mode !== "tui") return;
+		// Don't reserve Alt+R in a dialog or when there is no wait to release.
+		unsubscribeKey = ctx.ui.onEditorInput?.((data) => {
+			if (!isKeyRelease(data) && !isKeyRepeat(data) && matchesKey(data, SHOW_RESULT_KEY) && showNow("requested")) return { consume: true };
+		});
 		restoreMark(ctx);
 		ctx.ui.setWidget(WIDGET, (tui, theme) => {
 			repaint = () => tui.requestRender();
@@ -276,10 +279,12 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 					progress: current.interim ? undefined : current.progress,
 					canPublish: Boolean(running.length && !current.interim && !prompting),
 				};
-			}, () => showNow("requested"), () => jump(ctx));
+			}, () => jump(ctx));
 		}, { placement: "aboveEditor" });
 	});
 	pi.on("session_shutdown", () => {
+		unsubscribeKey?.();
+		unsubscribeKey = undefined;
 		reset();
 		owned.clear();
 		latest = undefined;

@@ -82,7 +82,7 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 			mode: "tui",
 			onError: error => errors.push(error),
 			uiContext: { notify() {}, setStatus() {}, setProgramStatus() {}, setWidget(key: string, factory?: Function) {
-				if (factory) widgets.set(key, factory({ requestRender() {} }, { fg: (_color: string, text: string) => text }));
+				if (factory) widgets.set(key, factory({ requestRender() {} }, { fg: (_color: string, text: string) => text, bold: (text: string) => text }));
 				else widgets.delete(key);
 			} } as never,
 		});

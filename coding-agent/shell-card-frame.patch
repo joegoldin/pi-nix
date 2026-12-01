@@ -1,0 +1,91 @@
+diff --git a/packages/coding-agent/src/modes/interactive/components/bash-execution.ts b/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
+--- a/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
++++ b/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
+@@ -2,7 +2,7 @@
+  * Component for displaying bash command execution with streaming output.
+  */
+ 
+-import { Container, Loader, Spacer, Text, type TUI } from "@earendil-works/pi-tui";
++import { Container, Loader, Text, type TUI, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+ import { bashTruncationNote } from "../../../core/messages.ts";
+ import {
+ 	DEFAULT_MAX_BYTES,
+@@ -12,7 +12,6 @@
+ } from "../../../core/tools/truncate.ts";
+ import { stripAnsi } from "../../../utils/ansi.ts";
+ import { theme } from "../theme/theme.ts";
+-import { DynamicBorder } from "./dynamic-border.ts";
+ import { keyHint, keyText } from "./keybinding-hints.ts";
+ import { truncateToVisualLines } from "./visual-truncate.ts";
+ 
+@@ -33,21 +32,21 @@
+ 	/** `dim` marks `!!` commands, whose output is excluded from the model context. */
+ 	private readonly colorKey: "dim" | "bashMode";
+ 	private outputPad: number;
++	private selectionLayout?: {
++		component: Container;
++		width: number;
++		outerWidth: number;
++		lines: string[];
++		left: number;
++		top: number;
++		bottom: number;
++	};
+ 
+ 	constructor(command: string, ui: TUI, excludeFromContext = false, outputPad = 1) {
+ 		super();
+ 		this.command = command;
+ 		this.colorKey = excludeFromContext ? "dim" : "bashMode";
+ 		this.outputPad = outputPad;
+-		const borderColor = (str: string) => theme.fg(this.colorKey, str);
+-
+-		// Add spacer
+-		this.addChild(new Spacer(1));
+-
+-		// Top border
+-		this.addChild(new DynamicBorder(borderColor));
+-
+-		// Content container (holds dynamic content between borders)
+ 		this.contentContainer = new Container();
+ 		this.addChild(this.contentContainer);
+ 
+@@ -58,12 +57,36 @@
+ 			`Running... (${keyText("app.interrupt")} to cancel)`, // Plain text for loader
+ 		);
+ 
+-		// Bottom border
+-		this.addChild(new DynamicBorder(borderColor));
+-
+ 		this.updateDisplay();
+ 	}
+ 
++	getSelectionLayout() {
++		return this.selectionLayout;
++	}
++
++	override render(width: number): string[] {
++		const framed = width >= 4;
++		const inset = framed ? 1 : 0;
++		const innerWidth = width - 2 * inset;
++		const body = this.contentContainer.render(innerWidth);
++		const lines = [""];
++		if (framed) {
++			const rule = (text: string) => theme.fg(this.colorKey, text);
++			const title = truncateToWidth(" Shell ", innerWidth, "");
++			lines.push(rule(`╭${title}${"─".repeat(innerWidth - visibleWidth(title))}╮`));
++			for (const line of body) {
++				const text = visibleWidth(line) > innerWidth ? truncateToWidth(line, innerWidth, "") : line;
++				lines.push(rule("│") + text + " ".repeat(innerWidth - visibleWidth(text)) + rule("│"));
++			}
++			lines.push(rule(`╰${"─".repeat(innerWidth)}╯`));
++		} else {
++			lines.push(...body);
++		}
++		// Copy the native content at its original width, not the decoration around it.
++		this.selectionLayout = { component: this.contentContainer, width: innerWidth, outerWidth: width, lines, left: inset, top: 1 + inset, bottom: inset };
++		return lines;
++	}
++
+ 	/**
+ 	 * Set whether the output is expanded (shows full output) or collapsed (preview only).
+ 	 */

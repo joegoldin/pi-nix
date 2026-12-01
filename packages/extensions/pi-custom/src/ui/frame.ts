@@ -14,8 +14,18 @@ interface Inner {
 	invalidate(): void;
 }
 
+export interface FrameSelectionLayout {
+	component: object;
+	width: number;
+	outerWidth: number;
+	lines: string[];
+	left: number;
+	top: number;
+	bottom: number;
+}
+
 export class Framed {
-	private selectionLayout?: { component: Inner; width: number; lines: string[] };
+	private selectionLayout?: FrameSelectionLayout;
 
 	getSelectionLayout() { return this.selectionLayout; }
 
@@ -23,7 +33,7 @@ export class Framed {
 		private inner: Inner,
 		private title: string,
 		private theme: UiTheme,
-		private border: "border" | "warning" = "border",
+		private border: "border" | "warning" | "muted" = "border",
 	) {}
 
 	render(width: number): string[] {
@@ -37,7 +47,7 @@ export class Framed {
 			return `${rule("│")} ${fitted}${" ".repeat(Math.max(0, innerW - visibleWidth(fitted)))} ${rule("│")}`;
 		});
 		const lines = [top, ...rows, rule(`╰${"─".repeat(w - 2)}╯`)];
-		this.selectionLayout = { component: this.inner, width: innerW, lines };
+		this.selectionLayout = { component: this.inner, width: innerW, outerWidth: width, lines, left: 2, top: 1, bottom: 1 };
 		return lines;
 	}
 

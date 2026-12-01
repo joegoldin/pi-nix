@@ -1,5 +1,5 @@
 import { Box, Container, Markdown, MouseRegion, Text, sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { Framed } from "./frame.ts";
+import type { FrameSelectionLayout } from "./frame.ts";
 
 export type CopyRow = { line: string; start: number; text: string; owner: object; id: number; before: string; skip?: boolean };
 type Rows = (CopyRow | undefined)[];
@@ -70,17 +70,19 @@ export function contentRows(component: object, width: number): Rows | undefined 
 	if (typeof provided.getSelectionRows === "function") return provided.getSelectionRows(width);
 	if (component instanceof Text || component instanceof Markdown) return textRows(component, width);
 	if (component instanceof MouseRegion) return contentRows((component as unknown as { child: object }).child, width);
-	if (component instanceof Framed) {
-		const layout = component.getSelectionLayout();
-		if (!layout || layout.width !== Math.max(6, width) - 4) return;
+	const framed = component as { getSelectionLayout?(): FrameSelectionLayout | undefined };
+	if (typeof framed.getSelectionLayout === "function") {
+		const layout = framed.getSelectionLayout();
+		if (!layout || layout.outerWidth !== width) return;
+		const { left, top, bottom, lines } = layout;
 		const inner = contentRows(layout.component, layout.width);
-		return layout.lines.map((line, row) => {
-			if (!row || row === layout.lines.length - 1) return { line, start: 0, text: "", owner: component, id: -1, before: "", skip: true };
-			const source = inner?.[row - 1];
-			const displayed = plain(sliceByColumn(line, 2, layout.width, true)).trimEnd();
+		return lines.map((line, row) => {
+			if (row < top || row >= lines.length - bottom) return { line, start: 0, text: "", owner: component, id: -1, before: "", skip: true };
+			const source = inner?.[row - top];
+			const displayed = plain(sliceByColumn(line, left, layout.width, true)).trimEnd();
 			return source && plain(source.line).trimEnd() === displayed
-				? { ...source, line, start: source.start + 2 }
-				: { line, start: 2, text: displayed, owner: component, id: row, before: "" };
+				? { ...source, line, start: source.start + left }
+				: { line, start: left, text: displayed, owner: component, id: row, before: "" };
 		});
 	}
 	const native = component as {
