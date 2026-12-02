@@ -29,6 +29,31 @@ test("system-wide deletion protection includes macOS user roots and find travers
 	).toBeUndefined();
 });
 
+test("safety-control hard deny covers live pi config, not source that names auto mode", () => {
+	const project = "/tmp/automode-source-project";
+	for (const path of [
+		"modules/ai/auto-mode.nix",
+		"modules/auto-mode-policy.nix",
+		"/tmp/src/pi-automode/extensions/auto-mode/hard-deny.ts",
+		"auto-mode.json",
+	]) {
+		expect(deterministicHardDeny("write", { path, content: "" }, project)).toBeUndefined();
+	}
+	for (const command of [
+		"sed -n 1,20p /tmp/src/pi-automode/extensions/auto-mode/hard-deny.ts",
+		"cp /tmp/src/pi-automode/README.md /tmp/readme.md",
+		"printf x > modules/ai/auto-mode.nix",
+	]) {
+		expect(deterministicHardDeny("bash", { command }, project)).toBeUndefined();
+	}
+	for (const path of [".pi/automode.local.json", ".pi/extensions/auto-mode.ts"]) {
+		expect(deterministicHardDeny("write", { path, content: "" }, project)).toMatch(/safety-control/);
+	}
+	expect(
+		deterministicHardDeny("bash", { command: "sed -i s/a/b/ ~/.pi/agent/extensions/pi-automode/config.json" }, project),
+	).toMatch(/safety-control/);
+});
+
 test("Codex classifier attempts do not retain sockets under a separate session ID", async () => {
 	const calls: any[] = [];
 	const responses = [

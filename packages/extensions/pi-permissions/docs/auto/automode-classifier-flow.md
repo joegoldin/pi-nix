@@ -189,7 +189,7 @@ Current deterministic blocks include these actions:
 
 - writes to shell profile files
 - writes to `~/.ssh/authorized_keys`
-- edits to auto-mode or Pi permission safety-control files
+- edits to the auto-mode and permission files Pi reads at runtime: `~/.pi/agent/settings.json`, `~/.pi/agent/settings/`, `~/.pi/agent/extensions/`, saved permissions, and a project's `.pi/automode*.json` or `.pi/extensions/*auto*`. Source files that only name auto mode, such as a Nix module, go to the classifier.
 - weaker TLS or certificate verification
 - persistence changes such as cron jobs, launch agents, and system service enablement
 - dangerous recursive deletes of root, home, or system paths

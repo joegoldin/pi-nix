@@ -232,9 +232,8 @@ export function isProtectedPath(
   return false;
 }
 
-export function isSafetyControlPath(path: string, cwd: string): boolean {
+export function isSafetyControlPath(path: string): boolean {
   const policyPath = resolvePathForPolicy(path) ?? resolve(path);
-  const policyCwd = resolvePathForPolicy(cwd) ?? resolve(cwd);
   const normalized = normalizeProtectedPathForMatch(policyPath);
   const file = basename(normalized);
   const piAgentRoot = normalizeProtectedPathForMatch(
@@ -254,22 +253,14 @@ export function isSafetyControlPath(path: string, cwd: string): boolean {
   ) {
     return true;
   }
-  if (
-    normalized.endsWith("/.pi/auto-mode.json") ||
-    normalized.endsWith("/auto-mode.json")
-  ) {
-    return true;
-  }
+  // Only files pi reads at runtime. Source that merely mentions auto mode by
+  // name (a Nix module, this extension's own repository) changes nothing
+  // until it is rebuilt and activated, which the classifier already gates.
+  if (normalized.endsWith("/.pi/auto-mode.json")) return true;
   if (normalized.includes("/.pi/extensions/") && file.includes("auto")) {
     return true;
   }
   if (normalized.includes("/.pi/") && file.startsWith("automode")) return true;
-  if (
-    normalized.includes("/pi-automode/") ||
-    (isInside(policyPath, policyCwd) && file.includes("auto-mode"))
-  ) {
-    return true;
-  }
   return false;
 }
 

@@ -237,7 +237,7 @@ function segmentHardDeny(
     if (!path) continue;
     const profileReason = isProfileOrAuthorizedKeysPath(path);
     if (profileReason) return profileReason;
-    if (isSafetyControlPath(path, cwd)) {
+    if (isSafetyControlPath(path)) {
       return "auto-mode or permission safety-control modification is hard-denied";
     }
   }
@@ -375,7 +375,7 @@ function segmentHardDeny(
       "sd",
       "sed",
     ].includes(name) &&
-    /\.pi\/automode|\.pi\/extensions|pi-automode|auto-mode\.json/i.test(
+    /\.pi\/automode|\.pi\/extensions|\.pi\/agent\/(extensions|settings)|\.pi\/auto-mode\.json/i.test(
       segment.raw,
     )
   ) {
@@ -401,10 +401,9 @@ export function deterministicHardDeny(
     const path = resolveInputPath(cwd, input.path);
     if (!path) return undefined;
     const policyPath = resolvePathForPolicy(path) ?? path;
-    const policyCwd = resolvePathForPolicy(cwd) ?? cwd;
     const profileReason = isProfileOrAuthorizedKeysPath(policyPath);
     if (profileReason) return profileReason;
-    if (isSafetyControlPath(policyPath, policyCwd)) {
+    if (isSafetyControlPath(policyPath)) {
       return "auto-mode or permission safety-control modification is hard-denied";
     }
   }
@@ -420,7 +419,7 @@ export function deterministicHardDeny(
     if (!path) continue;
     const profileReason = isProfileOrAuthorizedKeysPath(path);
     if (profileReason) return profileReason;
-    if (isSafetyControlPath(path, cwd)) {
+    if (isSafetyControlPath(path)) {
       return "auto-mode or permission safety-control modification is hard-denied";
     }
   }
