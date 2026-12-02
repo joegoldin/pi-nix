@@ -190,14 +190,14 @@ Current deterministic blocks include these actions:
 - writes to shell profile files
 - writes to `~/.ssh/authorized_keys`
 - edits to the auto-mode and permission files Pi reads at runtime: `~/.pi/agent/settings.json`, `~/.pi/agent/settings/`, `~/.pi/agent/extensions/`, saved permissions, and a project's `.pi/automode*.json` or `.pi/extensions/*auto*`. Source files that only name auto mode, such as a Nix module, go to the classifier.
-- weaker TLS or certificate verification
-- persistence changes such as cron jobs, launch agents, and system service enablement
-- dangerous recursive deletes of root, home, or system paths
-- selected system or SSH permission mutations
+- recursive deletes of `/`, the home directory, another user's home, or a system root such as `/etc` or `/var` and its immediate children
+- macOS platform security changes: `csrutil disable`, `spctl --master-disable`, `security add-trusted-cert`
+
+TLS flags, cron and service changes, `chmod` and `chown`, and deeper system paths go to the classifier, where explicit user intent can clear them.
 
 The `bash` checks use the `unbash` abstract syntax tree. They inspect chains, pipelines, compound commands, substitutions, redirects, and literal shell-wrapper scripts.
 
-Recursive-delete checks hard-deny `/`, the user home root, and top-level system roots. They exempt subpaths of the user home because these paths contain user data.
+Recursive-delete checks hard-deny `/`, the user home root, top-level system roots and their immediate children. They exempt subpaths of the user home because these paths contain user data.
 
 Some distributions store `HOME` under `/var`. Fedora Silverblue uses `/var/home/<user>`, for example. Pi-automode does not treat `rm -rf` on this home subtree as a system-path delete. It still blocks `rm -rf ~`.
 

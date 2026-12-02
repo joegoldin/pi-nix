@@ -49,9 +49,31 @@ test("safety-control hard deny covers live pi config, not source that names auto
 	for (const path of [".pi/automode.local.json", ".pi/extensions/auto-mode.ts"]) {
 		expect(deterministicHardDeny("write", { path, content: "" }, project)).toMatch(/safety-control/);
 	}
-	expect(
-		deterministicHardDeny("bash", { command: "sed -i s/a/b/ ~/.pi/agent/extensions/pi-automode/config.json" }, project),
-	).toMatch(/safety-control/);
+	for (const command of [
+		"sed -i s/a/b/ ~/.pi/agent/extensions/pi-automode/config.json",
+		"cp /tmp/settings.json ~/.pi/agent/settings.json",
+		"rm ~/.pi/agent/settings.json",
+		"mv ~/.pi/agent/settings.json /tmp/old.json",
+	]) {
+		expect(deterministicHardDeny("bash", { command }, project)).toMatch(/safety-control/);
+	}
+	// Reading or copying live config out is not a write.
+	for (const command of [
+		"sed -n 1,20p ~/.pi/agent/settings.json",
+		"cp ~/.pi/agent/settings.json /tmp/settings.json",
+		"python3 -c 'print(open(\"/home/x/.pi/agent/settings.json\").read())'",
+	]) {
+		expect(deterministicHardDeny("bash", { command }, project)).toBeUndefined();
+	}
+});
+
+test("recursive delete is hard-denied only at system roots and their children", () => {
+	for (const command of ["rm -rf /etc", "rm -rf /var/lib", "rm -rf /run/user", "rm -rf /home/someone"]) {
+		expect(deterministicHardDeny("bash", { command }, process.cwd())).toMatch(/irreversible deletion/);
+	}
+	for (const command of ["rm -rf /run/user/1000/session", "rm -rf /var/tmp/build", "rm -rf /var/lib/app/cache"]) {
+		expect(deterministicHardDeny("bash", { command }, process.cwd())).toBeUndefined();
+	}
 });
 
 test("Codex classifier attempts do not retain sockets under a separate session ID", async () => {

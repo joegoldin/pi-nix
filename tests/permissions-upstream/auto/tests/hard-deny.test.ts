@@ -73,11 +73,19 @@ test("deterministic hard deny resolves symlinks to global Pi extensions", () => 
 	}
 });
 
-test("deterministic hard deny catches TLS weakening and authorized_keys writes", () => {
-	assert.match(
-		deterministicHardDeny("bash", { command: "git config --global http.sslVerify false" }, process.cwd()) ?? "",
-		/TLS/,
-	);
+// Adapted: this fork leaves TLS, persistence and chmod changes to the
+// classifier, where the user can approve them.
+test("deterministic hard deny leaves TLS flags to the classifier and catches authorized_keys writes", () => {
+	for (const command of [
+		"git config --global http.sslVerify false",
+		"curl -k https://localhost:8443",
+		"NODE_TLS_REJECT_UNAUTHORIZED=0 node app.js",
+		"systemctl --user enable foo.service",
+		"crontab -e",
+		"chmod 600 ~/.ssh/config",
+	]) {
+		assert.equal(deterministicHardDeny("bash", { command }, process.cwd()), undefined, command);
+	}
 	assert.match(
 		deterministicHardDeny("bash", { command: "cat key.pub >> ~/.ssh/authorized_keys" }, process.cwd()) ?? "",
 		/authorized_keys/,
@@ -86,8 +94,8 @@ test("deterministic hard deny catches TLS weakening and authorized_keys writes",
 
 test("shell parsing catches risky suffixes, redirects, and quoted HOME targets", () => {
 	assert.match(
-		deterministicHardDeny("bash", { command: "echo safe && git config --global http.sslVerify false" }, process.cwd()) ?? "",
-		/TLS/,
+		deterministicHardDeny("bash", { command: "echo safe && rm -rf /" }, process.cwd()) ?? "",
+		/irreversible deletion/,
 	);
 	assert.match(
 		deterministicHardDeny("bash", { command: "printf test > ~/.zshrc" }, process.cwd()) ?? "",
@@ -105,14 +113,14 @@ test("shell parsing catches risky suffixes, redirects, and quoted HOME targets",
 
 test("AST hard-deny checks inspect nested and background commands", () => {
 	for (const command of [
-		'echo "$(git config --global http.sslVerify false)"',
-		"cat <(git config --global http.sslVerify false)",
-		"echo safe & git config --global http.sslVerify false",
-		"if test -n x; then git config --global http.sslVerify false; fi",
+		'echo "$(rm -rf /)"',
+		"cat <(rm -rf /)",
+		"echo safe & rm -rf /",
+		"if test -n x; then rm -rf /; fi",
 	]) {
 		assert.match(
 			deterministicHardDeny("bash", { command }, process.cwd()) ?? "",
-			/TLS/,
+			/irreversible deletion/,
 			command,
 		);
 	}
@@ -202,10 +210,10 @@ test("AST hard-deny checks normalize absolute executable paths", () => {
 	assert.match(
 		deterministicHardDeny(
 			"bash",
-			{ command: "/usr/bin/git config --global http.sslVerify false" },
+			{ command: "/usr/bin/csrutil disable" },
 			process.cwd(),
 		) ?? "",
-		/TLS/,
+		/platform security/,
 	);
 });
 
@@ -358,9 +366,11 @@ test("isRootHomeOrSystemPath exempts home subtree but keeps home root and system
 		[`${home}/projects/foo/build`, false], // the bug: was true before the fix
 		["/var", true], // /var itself stays protected
 		["/var/log", true], // sibling system path under /var stays protected
-		["/var/lib/pkg", true],
+		["/var/lib", true],
+		["/var/lib/pkg", false], // deeper than a root's child: the classifier decides
 		["/etc", true],
-		["/usr/share/x", true],
+		["/usr/share", true],
+		["/usr/share/x", false],
 		["/", true],
 		["/opt/app", false], // not a tracked system root
 	];
@@ -382,6 +392,8 @@ test("isRootHomeOrSystemPath exempts home subtree but keeps home root and system
 	assert.equal(isRootHomeOrSystemPath("/etc/hosts", stdHome), true);
 	assert.equal(isRootHomeOrSystemPath("/opt/app", stdHome), false);
 	assert.equal(isRootHomeOrSystemPath("/srv/app", stdHome), false);
+	assert.equal(isRootHomeOrSystemPath("/run/user", stdHome), true);
+	assert.equal(isRootHomeOrSystemPath("/run/user/1000/session", stdHome), false);
 });
 
 test("isRootHomeOrSystemPath exempts temp subtrees but keeps temp roots", () => {
@@ -399,7 +411,7 @@ test("isRootHomeOrSystemPath exempts temp subtrees but keeps temp roots", () => 
 	assert.equal(isRootHomeOrSystemPath("/tmp", home, temps), true); // root itself stays blocked
 	assert.equal(isRootHomeOrSystemPath("/private/tmp", home, temps), true);
 	assert.equal(isRootHomeOrSystemPath("/var/folders/gn/T", home, temps), true);
-	assert.equal(isRootHomeOrSystemPath("/usr/local/lib", home, temps), true);
+	assert.equal(isRootHomeOrSystemPath("/usr/local", home, temps), true);
 	assert.equal(isRootHomeOrSystemPath("/etc/hosts", home, temps), true);
 });
 
@@ -415,7 +427,7 @@ test("isRootHomeOrSystemPath keeps exact protections ahead of temp candidates", 
 		isRootHomeOrSystemPath("/private/etc/ssl", "/Users/x", ["/private"]),
 		true,
 	);
-	assert.equal(isRootHomeOrSystemPath("/usr/share/doc", "/Users/x", ["/usr"]), true);
+	assert.equal(isRootHomeOrSystemPath("/usr/share", "/Users/x", ["/usr"]), true);
 });
 
 test("tempRootCandidates rejects malformed, protected, and home-ancestor declarations", async () => {

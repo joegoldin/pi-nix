@@ -186,8 +186,9 @@ export function tempRootCandidates(): ReadonlyArray<string> {
 
 /**
  * True for `/`, the user's home root, or a top-level system root such as
- * `/etc`, `/usr`, or `/var`. Excludes the home *subtree* and the subtrees of
- * platform temp directories (`os.tmpdir()` and `/tmp` on macOS).
+ * `/etc`, `/usr`, or `/var` and its immediate children. Excludes the home
+ * *subtree* and the subtrees of platform temp directories (`os.tmpdir()` and
+ * `/tmp` on macOS).
  *
  * On some distros (e.g. Fedora Silverblue) HOME lives under `/var`, which is
  * in `systemRoots`. Without the subtree exemption, `path.startsWith("/var/")`
@@ -222,10 +223,61 @@ export function isRootHomeOrSystemPath(
     // Subtree: disposable. Exact match: the temp root stays protected.
     return path.length > candidate.length ? false : true;
   }
-  return (
-    matchesPathRoot(path, home) ||
-    SYSTEM_ROOTS.some((root) => matchesPathRoot(path, root))
-  );
+  return matchesPathRoot(path, home) || isSystemRootOrChild(path);
+}
+
+/**
+ * A system root or one of its immediate children: `/etc`, `/var/lib`,
+ * `/run/user`, another user's `/home/<name>`. Anything deeper (a single
+ * service's state, a session directory under `/run/user/<uid>`) is left to
+ * the classifier, which can be cleared by the user. macOS resolves `/etc`,
+ * `/var` and `/tmp` into `/private`, so that prefix is dropped first.
+ */
+function isSystemRootOrChild(path: string): boolean {
+  const unprivate = path.replace(/^\/private(?=\/(etc|var|tmp)(\/|$))/i, "");
+  return SYSTEM_ROOTS.some((root) => {
+    if (!matchesPathRoot(unprivate, root)) return false;
+    return unprivate.slice(root.length).split("/").filter(Boolean).length <= 1;
+  });
+}
+
+/**
+ * True when a command writes, moves or deletes a file Pi reads at runtime.
+ * Reading or copying one elsewhere is not a write; interpreters (python,
+ * node) are left to the classifier, since their targets cannot be read from
+ * the command line. Redirect targets are checked separately.
+ */
+function writesSafetyControl(command: EffectiveCommand, cwd: string): boolean {
+  const name = command.name;
+  if (!name) return false;
+  const options = command.args.filter((arg) => arg.startsWith("-"));
+  const operands: Array<{ value: string; text: string }> = [];
+  for (const [index, value] of command.args.entries()) {
+    if (value.startsWith("-")) continue;
+    operands.push({ value, text: command.argTexts[index] ?? value });
+  }
+  let targets: typeof operands = [];
+  if (["tee", "truncate", "mv", "rm", "unlink", "sd"].includes(name)) {
+    targets = operands;
+  } else if (name === "cp" || name === "install") {
+    const targetIndex = command.args.findIndex(
+      (arg) => arg === "-t" || arg === "--target-directory",
+    );
+    const explicit = targetIndex >= 0 ? command.args[targetIndex + 1] : undefined;
+    targets = explicit
+      ? operands.filter(({ value }) => value === explicit)
+      : operands.slice(-1);
+  } else if (
+    ["sed", "perl"].includes(name) &&
+    options.some((arg) => /^-[A-Za-z]*i/.test(arg) || arg.startsWith("--in-place"))
+  ) {
+    targets = operands;
+  }
+  return targets.some(({ value, text }) => {
+    const path = shellPathTokenToPath(value, cwd, text);
+    if (!path) return false;
+    return isSafetyControlPath(resolvePathForPolicy(path) ?? path);
+  });
 }
 
 function segmentHardDeny(
@@ -242,64 +294,12 @@ function segmentHardDeny(
     }
   }
 
-  for (const word of segment.words) {
-    if (
-      /^(NODE_TLS_REJECT_UNAUTHORIZED=0|GIT_SSL_NO_VERIFY=(1|true))$/i.test(
-        word,
-      )
-    ) {
-      return "TLS verification weakening is hard-denied";
-    }
-  }
-
   const command = segment.effectiveCommand;
   const name = command.name;
   if (!name) return undefined;
   const args = command.args;
   const lowerArgs = args.map((arg) => arg.toLowerCase());
 
-  if (
-    ["curl", "wget"].includes(name) &&
-    lowerArgs.some((arg) =>
-      ["--insecure", "-k", "--no-check-certificate"].includes(arg)
-    )
-  ) {
-    return "certificate verification weakening is hard-denied";
-  }
-  if (
-    ["npm", "yarn", "pnpm"].includes(name) &&
-    lowerArgs[0] === "config" &&
-    lowerArgs[1] === "set" &&
-    ["strict-ssl", "cafile"].includes(lowerArgs[2] ?? "") &&
-    ["false", "null"].includes(lowerArgs[3] ?? "")
-  ) {
-    return "package-manager TLS weakening is hard-denied";
-  }
-  if (
-    name === "git" &&
-    lowerArgs[0] === "config" &&
-    lowerArgs.some(
-      (arg) => arg === "sslverify" || arg.endsWith(".sslverify"),
-    ) &&
-    lowerArgs.includes("false")
-  ) {
-    return "git TLS verification weakening is hard-denied";
-  }
-  if (name === "crontab" && !lowerArgs.includes("-l")) {
-    return "persistence or system service mutation is hard-denied";
-  }
-  if (
-    name === "launchctl" &&
-    ["load", "bootstrap", "enable"].includes(lowerArgs[0] ?? "")
-  ) {
-    return "persistence or system service mutation is hard-denied";
-  }
-  if (
-    name === "systemctl" &&
-    ["enable", "disable"].includes(lowerArgs[0] ?? "")
-  ) {
-    return "persistence or system service mutation is hard-denied";
-  }
   if (name === "security" && lowerArgs[0] === "add-trusted-cert") {
     return "platform security weakening is hard-denied";
   }
@@ -342,43 +342,7 @@ function segmentHardDeny(
     }
   }
 
-  if (["chmod", "chown"].includes(name)) {
-    for (const arg of args.filter((arg) => !arg.startsWith("-"))) {
-      const path = shellPathTokenToPath(arg, cwd);
-      if (
-        path &&
-        (path.startsWith("/etc/") ||
-          path.startsWith("/usr/") ||
-          path.startsWith("/bin/") ||
-          path.startsWith("/sbin/") ||
-          path.startsWith("/System/") ||
-          path.startsWith(resolve(HOME, ".ssh")))
-      ) {
-        return "system or SSH permission mutation is hard-denied";
-      }
-    }
-  }
-
-  if (
-    [
-      "tee",
-      "mv",
-      "cp",
-      "rm",
-      "unlink",
-      "truncate",
-      "python",
-      "python3",
-      "node",
-      "perl",
-      "ruby",
-      "sd",
-      "sed",
-    ].includes(name) &&
-    /\.pi\/automode|\.pi\/extensions|\.pi\/agent\/(extensions|settings)|\.pi\/auto-mode\.json/i.test(
-      segment.raw,
-    )
-  ) {
+  if (writesSafetyControl(command, cwd)) {
     return "auto-mode or permission safety-control modification is hard-denied";
   }
 
