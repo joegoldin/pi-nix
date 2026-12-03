@@ -6,6 +6,7 @@
 // here, so old sessions still draw.
 
 import { type Component, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { panelPaint } from "../ui/panel-paint.ts";
 import type { Message } from "./broker/types.ts";
 
 export interface InboundDetails {
@@ -42,10 +43,11 @@ export function messageLines(details: InboundDetails, width: number, collapsed: 
 	const inner = Math.max(1, width - 2);
 	const where = details.from.cwd ? ` (${details.from.cwd})` : "";
 	const title = truncateToWidth(` From: ${sender}${where} `, inner, "");
-	const lines = [theme.fg("muted", "╭") + theme.fg("toolTitle", title) + theme.fg("muted", `${"─".repeat(Math.max(0, inner - visibleWidth(title)))}╮`)];
+	const paint = panelPaint(theme, "customMessageLabel");
+	const lines = [paint.rule("╭") + paint.title(title) + paint.rule(`${"─".repeat(Math.max(0, inner - visibleWidth(title)))}╮`)];
 	const row = (content: string): string => {
 		const text = truncateToWidth(content, inner, "");
-		return theme.fg("muted", "│") + text + theme.fg("muted", `${" ".repeat(Math.max(0, inner - visibleWidth(text)))}│`);
+		return paint.rule("│") + paint.body(text + " ".repeat(Math.max(0, inner - visibleWidth(text)))) + paint.rule("│");
 	};
 	const body = details.bodyText || details.message.content.text;
 	const { replyTo, expectsReply, content } = details.message;
@@ -63,6 +65,6 @@ export function messageLines(details: InboundDetails, width: number, collapsed: 
 			for (const note of notes) for (const line of wrapTextWithAnsi(theme.fg("dim", ` ${note}`), inner)) lines.push(row(line));
 		}
 	}
-	lines.push(theme.fg("muted", `╰${"─".repeat(inner)}╯`));
+	lines.push(paint.rule(`╰${"─".repeat(inner)}╯`));
 	return lines;
 }

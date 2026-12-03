@@ -13,6 +13,7 @@ export interface FrameTheme {
 	fg(slot: string, text: string): string;
 	/** Absent from some themes (and test doubles); the title is then plain. */
 	bold?(text: string): string;
+	panelPaint?(tone: "warning" | "mdLink"): { rule(text: string): string; body(text: string): string; title(text: string): string };
 }
 
 interface Inner {
@@ -27,17 +28,21 @@ export class Framed {
 		private inner: Inner,
 		private title: string,
 		private theme: FrameTheme,
+		private tone: "warning" | "mdLink" = "warning",
 	) {}
 
 	render(width: number): string[] {
-		const w = Math.max(6, width);
+		if (width < 6) return [this.title, ...this.inner.render(width)].map(line => truncateToWidth(line, width, ""));
+		const w = width;
 		const innerW = w - 4;
-		const rule = (s: string) => this.theme.fg("border", s);
-		const label = ` ${this.title} `;
-		const top = `${rule("╭─")}${this.theme.bold ? this.theme.bold(label) : label}${rule(`${"─".repeat(Math.max(0, w - 3 - visibleWidth(label)))}╮`)}`;
+		const paint = this.theme.panelPaint?.(this.tone);
+		const rule = paint?.rule ?? ((s: string) => this.theme.fg("border", s));
+		const label = truncateToWidth(` ${this.title} `, w - 3, "…");
+		const top = `${rule("╭─")}${paint?.title(label) ?? this.theme.bold?.(label) ?? label}${rule(`${"─".repeat(Math.max(0, w - 3 - visibleWidth(label)))}╮`)}`;
 		const rows = this.inner.render(innerW).map((line) => {
 			const fitted = visibleWidth(line) > innerW ? truncateToWidth(line, innerW, "…") : line;
-			return `${rule("│")} ${fitted}${" ".repeat(Math.max(0, innerW - visibleWidth(fitted)))} ${rule("│")}`;
+			const body = ` ${fitted}${" ".repeat(Math.max(0, innerW - visibleWidth(fitted)))} `;
+			return rule("│") + (paint?.body(body) ?? body) + rule("│");
 		});
 		return [top, ...rows, rule(`╰${"─".repeat(w - 2)}╯`)];
 	}

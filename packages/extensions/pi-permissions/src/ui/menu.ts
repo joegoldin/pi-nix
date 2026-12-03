@@ -216,5 +216,5 @@ const HINTS: Record<MenuTab, string> = {
 };
 
 export function framedMenu(view: PermissionsMenuView, theme: FrameTheme): Framed {
-	return new Framed(view, "Permissions", theme);
+	return new Framed(view, "Permissions", theme, "mdLink");
 }

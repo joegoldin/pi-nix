@@ -180,7 +180,7 @@ export function registerChanges(pi: ExtensionAPI): void {
 				await ctx.ui.custom<void>((tui, theme, _keys, done) => {
 					const view = new ChangesView(snapshot, theme, () => Math.floor(tui.terminal.rows * 0.6), load,
 						() => tui.requestRender(), done);
-					return new Framed(view, "Changes", theme);
+					return new Framed(view, "Changes", theme, "borderMuted", false, "mdLink");
 				});
 			} catch (error) {
 				ctx.ui.notify(`/changes: ${terminalText(error instanceof Error ? error.message : String(error))}`, "error");

@@ -259,6 +259,7 @@ export function registerBtw(
 				if (status) statuses.set(key, status);
 				else for (const saved of statuses.keys()) if (saved === key || saved.startsWith(`${key}/`)) statuses.delete(saved);
 				reportSideActivity(ctx, thread, status, key);
+				thread.render?.();
 			},
 			setWidget() {},
 			setFooter() {},
@@ -381,6 +382,9 @@ export function registerBtw(
 			let handle: OverlayHandle | undefined;
 			let closeCurrent: (() => void) | undefined;
 			let renderCurrent: (() => void) | undefined;
+			let timer: ReturnType<typeof setInterval> | undefined;
+			const blocked = () => Array.from(current.childStatuses?.values() ?? []).some(status => status.state === "blocked");
+			const live = () => !!current.busy && !current.busy.signal.aborted && !blocked();
 			let removeInputListener: (() => void) | undefined;
 			let screenRows = () => 0;
 			const availableHeight = () => Math.max(0, Math.floor((screenRows() - ctx.ui.getInputDockHeight()) / 2));
@@ -390,7 +394,12 @@ export function registerBtw(
 				(tui, theme, _keys, done) => {
 					screenRows = () => tui.terminal.rows;
 					closePanel = closeCurrent = () => done("close");
-					current.render = renderCurrent = () => tui.requestRender();
+					current.render = renderCurrent = () => {
+						if (live()) timer ??= setInterval(() => tui.requestRender(), 80).unref();
+						else { clearInterval(timer); timer = undefined; }
+						tui.requestRender();
+					};
+					if (live()) renderCurrent();
 					removeInputListener = tui.addInputListener((data) => {
 						if (!matchesKey(data, "alt+b") || !handle) return;
 						if (handle.isFocused()) handle.unfocus();
@@ -440,7 +449,7 @@ export function registerBtw(
 						render: (width) => new Framed(
 							view,
 							truncateToWidth(`btw · ${current.saved.mode} · ${current.saved.name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")}`, Math.max(1, width - 5)),
-							theme,
+							theme, blocked() ? "warning" : "borderMuted", live(), blocked() ? "warning" : live() ? "syntaxVariable" : "customMessageLabel",
 						).render(width),
 						invalidate: () => view.invalidate(),
 						dispose: () => removeInputListener?.(),
@@ -465,6 +474,7 @@ export function registerBtw(
 					onHandle: (overlay) => { handle = overlay; overlay.focus(); },
 				},
 			).finally(() => {
+				clearInterval(timer);
 				removeInputListener?.();
 				if (current.render === renderCurrent) current.render = undefined;
 				if (closePanel === closeCurrent) closePanel = undefined;

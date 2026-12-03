@@ -62,6 +62,14 @@ test("job panels display and honor the configured cancel key", () => {
   }
 });
 
+test("a completed process is not a green verified check", () => {
+  const slots = new Set<string>();
+  const palette = { ...theme, fg: (slot: string, value: string) => { slots.add(slot); return value; } };
+  const result = taskNotification({ ...task, status: "completed", exitCode: 0, error: undefined }, palette, false).render(80).join("\n");
+  expect(result).toContain("Completed");
+  expect(slots.has("success")).toBe(false);
+});
+
 test("collapsed background notifications show actual exit outcomes", () => {
  const failed = taskNotification({ ...task, exitCode: 7 }, theme, false).render(100).join("\n");
  expect(failed).toContain("Failed · exit 7");

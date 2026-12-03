@@ -31,6 +31,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { brightened, CardComponent, type CardLayout, opens, paint, type UiTheme } from "./card.ts";
 import type { UiConfig } from "./config.ts";
+import { panelPaint } from "./panel-paint.ts";
 import { mapRows, type CopyRow } from "./selection-content.ts";
 import {
 	formatDuration,
@@ -345,19 +346,19 @@ class LiveCard {
 			this.selectionRows.push(...selection.map(row => row && { ...row, owner }));
 			return lines;
 		}
-		const edge = (v: string) => this.theme.fg("error", v);
+		const frame = panelPaint(this.theme, "error");
 		const reason = textOf(record?.result);
 		const label = /The user explicitly declined\.|^The user (?:declined|denied) this/.test(reason) ? "Declined" : "Blocked";
 		const title = ` ${label} `;
-		const output = [edge("╭─" + title + "─".repeat(width-3-title.length) + "╮")];
+		const output = [frame.rule("╭─") + frame.title(title) + frame.rule("─".repeat(width-3-title.length) + "╮")];
 		this.selectionRows.push(undefined);
 		for (const [i,line] of lines.entries()) {
-			const body = edge("│ ") + line + " ".repeat(Math.max(0,innerWidth-visibleWidth(line))) + edge(" │");
+			const body = frame.rule("│") + frame.body(" " + line + " ".repeat(Math.max(0,innerWidth-visibleWidth(line))) + " ") + frame.rule("│");
 			output.push(body);
 			const row = selection[i];
 			this.selectionRows.push(row && {...row, owner, line:body, start:row.start+2});
 		}
-		output.push(edge("╰" + "─".repeat(width-2) + "╯"));
+		output.push(frame.rule("╰" + "─".repeat(width-2) + "╯"));
 		this.selectionRows.push(undefined);
 		return output;
 	}

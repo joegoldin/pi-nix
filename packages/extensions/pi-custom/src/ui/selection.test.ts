@@ -94,13 +94,14 @@ test("native shell frames retain live status and theme colors without adding bor
 		const width = 36;
 		const running = shell.render(width);
 		const hidden = privateShell.render(width);
-		expect(stripTerminalSequences(running[1]!)).toMatch(/^╭ Shell ─+╮$/);
+		expect(stripTerminalSequences(running[1]!)).toMatch(/^╭[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Shell ─+╮$/);
 		expect(running[1]).not.toBe(hidden[1]);
 		expect(stripTerminalSequences(running.join("\n"))).toContain("Running...");
 		expect(running.slice(1).every(line => visibleWidth(line) === width)).toBe(true);
 		shell.appendOutput("literal │ fixture line");
 		shell.setComplete(7, false);
 		shell.setExpanded(true);
+		expect(stripTerminalSequences(shell.render(width)[1]!)).toMatch(/^╭ Shell ─+╮$/);
 		const copied = (await copyConversation(shell, width, 10)).text;
 		expect(copied).toContain("literal │ fixture line");
 		expect(copied).toContain("(exit 7)");

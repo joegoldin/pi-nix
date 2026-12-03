@@ -75,7 +75,7 @@ function updateWaitWidget(ctx: ExtensionContext, waiting: Goal["waiting"]): void
 				return rows.length > limit ? [...rows.slice(0, limit - 1), theme.fg("dim", "… /goal status for the full wait")] : rows;
 			},
 			invalidate() {},
-		}, `Goal · ${waiting.waitingFor === "user" ? "Your turn" : waiting.waitingFor === "background" ? "Running task" : "Waiting"}`, theme, waiting.waitingFor === "user" ? "warning" : "borderMuted", live, waiting.waitingFor === "user" ? "warning" : live ? "accent" : "muted");
+		}, `Goal · ${waiting.waitingFor === "user" ? "Your turn" : waiting.waitingFor === "background" ? "Running task" : "Waiting"}`, theme, waiting.waitingFor === "user" ? "warning" : "borderMuted", live, waiting.waitingFor === "user" ? "warning" : live ? "syntaxVariable" : "muted");
 		return { render: (width: number) => width < 6 ? [] : frame.render(width), invalidate: () => frame.invalidate(), dispose: () => clearInterval(timer) };
 	}, { placement: "aboveEditor" });
 }

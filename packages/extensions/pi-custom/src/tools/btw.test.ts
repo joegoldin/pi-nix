@@ -485,7 +485,10 @@ it("reports closed-panel side work and namespaces child status without leaking p
 	await flush();
 	const key = statuses[0].key;
 	expect(key).toMatch(/^btw\/[a-f0-9]{24}$/);
+	const spinner = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/;
+	expect(h.component().render(72)[0]).toMatch(spinner);
 	childUI.setProgramStatus?.("permission", { state: "blocked", kind: "permission" });
+	expect(h.component().render(72)[0]).not.toMatch(spinner);
 	h.component().handleInput("\x03"); await opened;
 	expect(statuses.map(row => [row.key, row.status?.state, row.status?.aggregate])).toEqual([
 		[key, "working", false],

@@ -29,7 +29,7 @@
  	setOutputPad(padding: number): void {
  		this.outputPad = padding;
  		// Markdown takes its padding at construction.
-@@ -145,7 +154,30 @@
+@@ -145,7 +154,29 @@
  				this.contentContainer.addChild(new Spacer(1));
  				needsSpacer = false;
  			}
@@ -46,12 +46,11 @@
 +				render: (width: number) => {
 +					if (width < 5) { selection = undefined; return child.render(width); }
 +					const role = title.endsWith(" · Succeeded") ? "success" : title.endsWith(" · Failed") ? "error" : title.endsWith(" · Partial") || title === "Interim result" ? "warning" : "borderMuted";
-+					const paper = theme.panelFill(role, false), rim = theme.panelFill(role, true);
-+					const fill = (bg: string, s: string) => bg + s.replace(/\x1b\[(?:0?|49)m/g, reset => reset + bg) + "\x1b[49m";
-+					const inner = width - 4, rule = (s: string) => fill(rim, theme.fg(role, s));
++					const { rule, body, title: paintTitle } = theme.panelPaint(role);
++					const inner = width - 4;
 +					const label = truncateToWidth(` ${title} `, width - 3, "…");
-+					const lines = [rule("╭─") + fill(paper, theme.bold(theme.fg(role === "borderMuted" ? "text" : role, label))) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
-+						...child.render(inner).map(line => rule("│") + fill(paper, " " + line + " ".repeat(Math.max(0,inner-visibleWidth(line))) + " ") + rule("│")),
++					const lines = [rule("╭─") + paintTitle(label) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
++						...child.render(inner).map(line => rule("│") + body(" " + line + " ".repeat(Math.max(0,inner-visibleWidth(line))) + " ") + rule("│")),
 +						rule("╰" + "─".repeat(width-2) + "╯")];
 +					selection = {component: child,width: inner,outerWidth: width,lines,left:2,top:1,bottom:1};
 +					return lines;
@@ -61,7 +60,7 @@
  		};
  
  		// Render content in order
-@@ -161,7 +190,7 @@
+@@ -161,7 +189,7 @@
  						"text",
  						text,
  						() =>
@@ -454,7 +453,7 @@
 +}
 --- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
 +++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
-@@ -273,6 +273,13 @@
+@@ -273,6 +273,29 @@
  			this.resolvedColors = { terminal, colors: Object.freeze(colors as Record<ThemeToken, Color>) };
  		}
  		return this.resolvedColors.colors;
@@ -465,6 +464,22 @@
 +		const rgb = terminalColors.background;
 +		const base = rgb ? rgbColor(rgb.r, rgb.g, rgb.b) : GUESSED_DEFAULT_COLORS[this.appearance].background;
 +		return backgroundAnsi(mixColors(base, this.colors[role], rim ? 0.14 : 0.105, "srgb"), this.mode);
++	}
++
++	/** Color the existing cells; the component still owns input, copy and wrapping. */
++	panelPaint(role: ThemeColor, edge: ThemeColor = role) {
++		const paper = this.panelFill(role, false), rim = this.panelFill(role, true);
++		const fill = (bg: string, text: string) => bg + text.replace(/\x1b\[(?:0?|49)m/g, reset => reset + bg) + "\x1b[49m";
++		return {
++			body: (text: string) => fill(paper, text),
++			rule: (text: string) => fill(rim, this.fg(edge, text)),
++			title: (text: string, live = false) => {
++				if (!live) return fill(paper, this.bold(this.fg(role === "borderMuted" ? "text" : role, text)));
++				const tick = Math.floor(Date.now() / 80), chars = [...text];
++				const center = tick % (chars.length + 6) - 3;
++				return fill(paper, this.bold(this.fg(role, "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[tick % 10] + " ") + chars.map((c, i) => this.fg(Math.abs(i - center) < 3 ? role : "text", c)).join("")));
++			},
++		};
  	}
  
  	style(text: string, options: ThemeStyle): string {

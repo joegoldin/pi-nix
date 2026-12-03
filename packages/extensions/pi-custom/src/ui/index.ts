@@ -28,6 +28,7 @@ import { registerChanges } from "./changes.ts";
 import { createCompleter } from "./complete.ts";
 import { loadConfig, saveConfig, type UiConfig } from "./config.ts";
 import { computeBreakdown, ContextView } from "./context.ts";
+import { panelPaint } from "./panel-paint.ts";
 import { createPromptEditor, type EditorBase, sessionAccent, shimmerFrames } from "./editor.ts";
 import { registerDictationBridge } from "./dictation.ts";
 import { Framed } from "./frame.ts";
@@ -258,7 +259,7 @@ export default function piUi(pi: ExtensionAPI): void {
 						() => done(),
 						{ enableSearch: true },
 					);
-					return repainting(new Framed(list, "pi-custom", theme), () => tui.requestRender());
+					return repainting(new Framed(list, "pi-custom", theme, "borderMuted", false, "mdLink"), () => tui.requestRender());
 				},
 				// In the editor's place, as pi's own /settings is: pi's inline
 				// terminal does not repaint the rows an overlay covered once it closes.
@@ -286,7 +287,7 @@ export default function piUi(pi: ExtensionAPI): void {
 				(tui, theme, _keybindings, done) => {
 					// Four rows go to the frame and the preview's own header and footer.
 					const view = new ContextView(breakdown, theme, () => Math.max(8, Math.floor(tui.terminal.rows * 0.6) - 4), () => done());
-					return repainting(new Framed(view, "Context", theme), () => tui.requestRender());
+					return repainting(new Framed(view, "Context", theme, "borderMuted", false, "customMessageLabel"), () => tui.requestRender());
 				},
 			);
 		},
@@ -301,6 +302,7 @@ export default function piUi(pi: ExtensionAPI): void {
 			() => ctx.ui.theme.getThinkingBorderColor(pi.getThinkingLevel()),
 			config.promptIcon,
 			(slot, text) => ctx.ui.theme.fg(slot === "provisional" ? "muted" : slot === "shimmer" ? "accent" : slot, text),
+			() => panelPaint(ctx.ui.theme, "borderMuted"),
 		);
 		editor?.interruptDictation();
 		ctx.ui.setEditorComponent((tui, theme, keybindings) => (editor = new Editor(tui, theme, keybindings)) as never);

@@ -66,7 +66,8 @@ test("fullscreen copying omits the prompt frame and gutter, not typed decoration
 	const terminal = { columns: 80, rows: 40, write() {}, hideCursor() {}, showCursor() {}, moveBy() {}, setCursorPosition() {}, clearLine() {}, clearFromCursor() {} };
 	const tui = new TuiAltScreen(terminal as never, false, undefined, { copySelection: async (text) => { copied.push(text); return true; } });
 	tui.requestRender = () => {};
-	const Prompt = createPromptEditor(CustomEditor as never, () => identity);
+	const rim = "\x1b[48;2;48;47;45m", paper = "\x1b[48;2;41;40;38m";
+	const Prompt = createPromptEditor(CustomEditor as never, () => identity, true, undefined, () => ({ rule: s => rim + s + "\x1b[49m", body: s => paper + s + "\x1b[49m" }));
 	const target = new Prompt(tui, { borderColor: identity, selectList: {} }, { matches: () => false }) as unknown as CustomEditor;
 	target.setText("hello │ world\n  indented ❯ text");
 	tui.addChild(target);
@@ -79,6 +80,9 @@ test("fullscreen copying omits the prompt frame and gutter, not typed decoration
 	internals.selectionFocus = { row: 3, col: 79 };
 	const native = (TuiAltScreen.prototype as any).getActiveSelectionText.call(tui);
 	expect(tui.getScreenLines()[0]).toContain("╭");
+	expect(tui.getScreenLines()[0]).toContain(rim);
+	expect(tui.getScreenLines()[0]).not.toContain("Message");
+	expect(tui.getScreenLines()[1]).toContain(paper);
 	expect(tui.getScreenLines()[3]).toContain("╰");
 	expect(native).toBe("hello │ world\n  indented ❯ text");
 	await tui.copyActiveSelectionToClipboard();

@@ -49,7 +49,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/bash-executi
  		this.contentContainer = new Container();
  		this.addChild(this.contentContainer);
  
-@@ -58,12 +57,36 @@
+@@ -58,12 +57,39 @@
  			`Running... (${keyText("app.interrupt")} to cancel)`, // Plain text for loader
  		);
  
@@ -70,12 +70,15 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/bash-executi
 +		const body = this.contentContainer.render(innerWidth);
 +		const lines = [""];
 +		if (framed) {
-+			const rule = (text: string) => theme.fg(this.colorKey, text);
-+			const title = truncateToWidth(" Shell ", innerWidth, "");
-+			lines.push(rule(`╭${title}${"─".repeat(innerWidth - visibleWidth(title))}╮`));
++			const live = this.status === "running";
++			const role = live ? "syntaxVariable" : this.status === "error" ? "error" : this.status === "cancelled" ? "warning" : "borderMuted";
++			const paint = theme.panelPaint(role, this.colorKey === "dim" ? "dim" : role);
++			const rule = paint.rule;
++			const title = truncateToWidth(paint.title(live ? "Shell " : " Shell ", live), innerWidth, "");
++			lines.push(rule("╭") + title + rule("─".repeat(innerWidth - visibleWidth(title)) + "╮"));
 +			for (const line of body) {
 +				const text = visibleWidth(line) > innerWidth ? truncateToWidth(line, innerWidth, "") : line;
-+				lines.push(rule("│") + text + " ".repeat(innerWidth - visibleWidth(text)) + rule("│"));
++				lines.push(rule("│") + paint.body(text + " ".repeat(innerWidth - visibleWidth(text))) + rule("│"));
 +			}
 +			lines.push(rule(`╰${"─".repeat(innerWidth)}╯`));
 +		} else {

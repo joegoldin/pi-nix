@@ -40,7 +40,7 @@ export function workResultWidget(theme: UiTheme, view: () => Panel | undefined) 
 					];
 				},
 				invalidate() {},
-			}, title, theme, "borderMuted", panel.live, panel.title === "Waiting for you" ? "warning" : "accent").render(width);
+			}, title, theme, "borderMuted", panel.live, panel.title === "Waiting for you" ? "warning" : panel.live ? "syntaxVariable" : "muted").render(width);
 		},
 		invalidate() {},
 	};

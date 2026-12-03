@@ -460,7 +460,7 @@ function backgroundCard(input: CardInput, deps: CardDeps): CardModel {
 	};
 	if (model.state === "error") return { ...model, ...errorBody(input, deps) };
 	if (!input.result || input.isPartial) return model;
-	if (task) model.state = task.status === "failed" ? "error" : task.status === "completed" ? "success" : "pending";
+	model.state = task?.status === "failed" ? "error" : !task || task.status === "completed" ? "completed" : "pending";
 	if (input.toolName === "bg_logs") return { ...model, summary: task ? taskOutcome(task, deps.theme) : undefined, body: linesOf(textOf(input.result)), tail: true };
 	if (details?.tasks) return { ...model, summary: deps.theme.fg("muted", plural(details.tasks.length, "task")), body: taskRows(details.tasks, deps.theme) };
 	if (task) return { ...model, summary: taskOutcome(task, deps.theme), body: [deps.theme.fg("dim", `$ ${task.command}`), taskLog(task, deps.theme)] };

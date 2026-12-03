@@ -23,7 +23,38 @@ try {
   }
   const fetch = tools.find(tool => tool.name === "fetch_content");
   assert(!fetch.parameters.properties.fields, "Cloudflare extraction must stay opt-in");
-  console.log("Web tools load under Pi1.4 without network; extraction remains opt-in");
+  const mode = join(modules, "@earendil-works/pi-coding-agent/dist/modes/interactive/theme");
+  const { loadThemeFromPath, setThemeInstance, setTerminalColors } = await import(pathToFileURL(join(mode, "theme.js")));
+  const { stripTerminalSequences, visibleWidth } = await import(pathToFileURL(join(modules, "@earendil-works/pi-tui/dist/index.js")));
+  const search = tools.find(tool => tool.name === "web_search");
+  const call = (tool, details, expanded, theme) => tool.renderResult({ details, content: [] }, { expanded, isPartial: false }, theme);
+  for (const name of ["light", "dark"]) {
+    setTerminalColors({ background: name === "dark" ? {r:29,g:32,b:33} : {r:255,g:255,b:255} });
+    const theme = loadThemeFromPath(join(mode, `${name}.json`), "truecolor");
+    setThemeInstance(theme);
+    for (const [tool, details, title, role] of [
+      [search, {error:"Provider timed out."}, "Search failed", "error"],
+      [search, {error:"User cancelled.", cancelled:true, cancelReason:"user"}, "Search cancelled", "warning"],
+      [fetch, {error:"Fetch timed out.", responseId:"fixture", urls:["https://example.com"]}, "Fetch failed", "error"],
+      [tools.find(tool => tool.name === "get_search_content"), {error:"Missing result.", query:"fixture"}, "Lookup failed", "error"],
+    ]) {
+      const card = call(tool, details, false, theme);
+      for (const width of [22, 54, 100]) {
+        const rows = card.render(width), top = rows[0];
+        assert(rows.every(line => visibleWidth(line) === width));
+        assert(stripTerminalSequences(top).includes(title));
+        assert(top.includes(theme.panelFill(role, true)) && top.includes(theme.panelFill(role, false)));
+        assert.deepEqual(rows, card.render(width));
+      }
+      const full = call(tool, details, true, theme).render(100).map(stripTerminalSequences).join("\n");
+      assert(full.includes(details.error));
+      if (details.responseId) assert(full.includes("response id: fixture"));
+      if (details.cancelled) assert(full.includes("cancel reason   : user"));
+    }
+    const success = call(search, { queryCount:1, totalResults:1 }, false, theme).render(80).map(stripTerminalSequences).join("\n");
+    assert(/1 source/.test(success) && !success.includes("╭"));
+  }
+  console.log("Packaged web receipts: static light/dark failure and cancellation, expanded diagnostics, compact success, no network");
 } finally {
   globalThis.fetch = originalFetch;
   await rm(root, { recursive: true, force: true });

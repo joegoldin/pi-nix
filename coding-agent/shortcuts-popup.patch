@@ -92,14 +92,14 @@ index 215b5ec..ca6d1ad 100644
 +				page = Math.max(1, this.ui.terminal.rows - 7);
 +				maximum = Math.max(0, rows.length - page);
 +				top = Math.min(top, maximum);
-+				const rule = (text: string) => theme.fg("border", text);
++				const { rule, body, title: paintTitle } = theme.panelPaint("mdLink");
 +				const frame = (line: string) => {
 +					const fitted = TuiLayouts.truncateToWidth(line, inner);
-+					return rule("│ ") + fitted + " ".repeat(Math.max(0, inner - visibleWidth(fitted))) + rule(" │");
++					return rule("│") + body(" " + fitted + " ".repeat(Math.max(0, inner - visibleWidth(fitted))) + " ") + rule("│");
 +				};
-+				const title = TuiLayouts.truncateToWidth(visual ? " Visual key " : " Keyboard shortcuts ", Math.max(0, width - 3));
++				const title = TuiLayouts.truncateToWidth(visual ? " Visual key " : width < 23 ? " Shortcuts " : " Keyboard shortcuts ", Math.max(0, width - 3));
 +				return [
-+					rule("╭─") + theme.bold(theme.fg("accent", title)) + rule("─".repeat(Math.max(0, width - 3 - visibleWidth(title))) + "╮"),
++					rule("╭─") + paintTitle(title) + rule("─".repeat(Math.max(0, width - 3 - visibleWidth(title))) + "╮"),
 +					...rows.slice(top, top + page).map(frame),
 +					frame(theme.fg("muted", `V ${visual ? "Shortcuts" : "Visual key"} · ↑↓ PgUp/PgDn · ${top + 1}–${Math.min(rows.length, top + page)}/${rows.length} · Esc closes`)),
 +					rule("╰" + "─".repeat(Math.max(0, width - 2)) + "╯"),

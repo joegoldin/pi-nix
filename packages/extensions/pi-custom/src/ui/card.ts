@@ -25,7 +25,7 @@ export interface UiTheme {
 	italic(text: string): string;
 }
 
-export type CardState = "pending" | "success" | "error";
+export type CardState = "pending" | "completed" | "success" | "error";
 
 export interface CardModel {
 	/** The verb, e.g. "Read" or "Bash". */

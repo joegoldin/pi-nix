@@ -36,15 +36,21 @@ let
       promptFragment = null;
       # recheck's native regex validator links against zlib on Linux.
       extraBuildInputs = lib.optionals (name == "pi-mcp-adapter") [ pkgs.zlib ];
-      patchPhaseExtra = lib.optionalString (name == "pi-mcp-adapter") ''
-        # Pi credentials must not silently enable model-assisted metadata sharing.
-        substituteInPlace semantic-settings.ts --replace-fail \
-          ${lib.escapeShellArg "  if (value === undefined) return { ...DEFAULTS, allowedServers: [] };\n  if (value === false)"} \
-          ${lib.escapeShellArg "  if (value === undefined || value === false)"}
-        substituteInPlace dist/semantic-settings.js --replace-fail \
-          ${lib.escapeShellArg "    if (value === undefined)\n        return { ...DEFAULTS, allowedServers: [] };\n    if (value === false)"} \
-          ${lib.escapeShellArg "    if (value === undefined || value === false)"}
-      '';
+      patchPhaseExtra =
+        lib.optionalString (name == "pi-web-access") ''
+          patch -p1 < ${./pi-web-access/failure-panel.patch}
+          cp ${./pi-web-access/failure-panel.js} failure-panel.js
+        ''
+        + lib.optionalString (name == "pi-mcp-adapter") ''
+          patch -p1 < ${./pi-mcp-adapter/panel-paint.patch}
+          # Pi credentials must not silently enable model-assisted metadata sharing.
+          substituteInPlace semantic-settings.ts --replace-fail \
+            ${lib.escapeShellArg "  if (value === undefined) return { ...DEFAULTS, allowedServers: [] };\n  if (value === false)"} \
+            ${lib.escapeShellArg "  if (value === undefined || value === false)"}
+          substituteInPlace dist/semantic-settings.js --replace-fail \
+            ${lib.escapeShellArg "    if (value === undefined)\n        return { ...DEFAULTS, allowedServers: [] };\n    if (value === false)"} \
+            ${lib.escapeShellArg "    if (value === undefined || value === false)"}
+        '';
     };
   # First-party extensions. No pin, no lockfile: the source is in this repo and
   # neither package has a runtime dependency, so mkPiExtension's local-src arm

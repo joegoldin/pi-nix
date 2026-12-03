@@ -1,0 +1,46 @@
+--- a/mcp-panel-theme.ts
++++ b/mcp-panel-theme.ts
+@@ -51,4 +51,5 @@
+ 
+ export interface McpPanelTheme {
++  body(text: string): string;
+   border(text: string): string;
+   title(text: string): string;
+@@ -69,4 +70,5 @@
+ 
+ const PLAIN_THEME: McpPanelTheme = {
++  body: identity,
+   border: identity,
+   title: identity,
+@@ -87,8 +89,10 @@
+   if (!theme) return PLAIN_THEME;
+ 
++  const paint = theme.panelPaint("mdLink");
+   return {
+-    border: (text) => theme.fg("border", text),
+-    title: (text) => theme.fg("accent", text),
+-    selected: (text) => theme.fg("accent", text),
++    body: paint.body,
++    border: paint.rule,
++    title: paint.title,
++    selected: (text) => theme.fg("mdLink", text),
+     direct: (text) => theme.fg("success", text),
+     needsAuth: (text) => theme.fg("warning", text),
+--- a/mcp-panel.ts
++++ b/mcp-panel.ts
+@@ -328,5 +328,5 @@
+   private row(content: string, innerWidth: number): string {
+     const fitted = truncateToWidth(" " + sanitizeRowContent(content), innerWidth, "…", true);
+-    return this.theme.border("│") + fitted + this.theme.border("│");
++    return this.theme.border("│") + this.theme.body(fitted) + this.theme.border("│");
+   }
+ 
+--- a/mcp-setup-panel.ts
++++ b/mcp-setup-panel.ts
+@@ -296,5 +296,5 @@
+     const inset = " ".repeat(INSET);
+     const border = this.theme.border("│");
+-    this.container.addChild(new Text(`${border}${inset}${fitted}${" ".repeat(padding)}${inset}${border}`, 0, 0));
++    this.container.addChild(new Text(border + this.theme.body(inset + fitted + " ".repeat(padding) + inset) + border, 0, 0));
+   }
+ 

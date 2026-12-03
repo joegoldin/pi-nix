@@ -4,8 +4,8 @@ import { layoutCard, type CardModel, type UiTheme } from "../ui/card.ts";
 import { Framed } from "../ui/frame.ts";
 import type { TaskSnapshot, TaskStatus } from "./bg-format.ts";
 
-const icons: Record<TaskStatus, string> = { running: "↻", completed: "✓", failed: "×", killed: "■" };
-const colours: Record<TaskStatus, string> = { running: "accent", completed: "success", failed: "error", killed: "warning" };
+const icons: Record<TaskStatus, string> = { running: "↻", completed: "•", failed: "×", killed: "■" };
+const colours: Record<TaskStatus, string> = { running: "syntaxVariable", completed: "muted", failed: "error", killed: "warning" };
 const clean = (text: string) => stripTerminalSequences(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 
 export function taskOutcome(task: TaskSnapshot, theme: UiTheme): string {
@@ -35,7 +35,7 @@ export function taskRows(tasks: TaskSnapshot[], theme: UiTheme): string[] {
 export function taskNotification(task: TaskSnapshot, theme: UiTheme, expanded: boolean, current = true) {
 	const model: CardModel = {
 		title: "Background", target: clean(task.name).replace(/\s+/g, " "),
-		state: task.status === "failed" ? "error" : task.status !== "completed" ? "pending" : "success",
+		state: task.status === "failed" ? "error" : task.status === "completed" ? "completed" : "pending",
 		summary: taskOutcome(task, theme),
 		body: [...(task.error && task.error !== `Exited with code ${task.exitCode}` ? [theme.fg("error", clean(task.error))] : []), taskLog(task, theme, !current), ...(expanded ? [...(current ? [taskLog(task, theme, true)] : []), theme.fg("dim", `$ ${clean(task.command)}`)] : [])],
 	};
@@ -103,5 +103,5 @@ export function taskPanel(title: string, rows: () => string[], theme: UiTheme, h
 			repaint();
 		},
 		invalidate() {},
-	}, title, theme);
+	}, title, theme, "borderMuted", false, "customMessageLabel");
 }
