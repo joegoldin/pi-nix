@@ -7,3 +7,8 @@ result-*
 
 # bun/npm install output, should any land here
 node_modules
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
