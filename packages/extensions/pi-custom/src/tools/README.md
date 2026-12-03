@@ -112,7 +112,7 @@ Replaces pi-btw; the independent conversation workflow was inspired by
 
 The interactive transcript frames the original reply as **Result**, **Interim result**
 or **Result update**, without changing its text. In fullscreen, `/result` jumps
-to the latest result on this branch. At the bottom, **Scroll to top of result**
+to the latest result on this branch. At the bottom, **↑ Result start**
 appears only when that result is taller than the viewport and its beginning is
 offscreen. Scrolling up restores the usual **Jump to latest message** button.
 

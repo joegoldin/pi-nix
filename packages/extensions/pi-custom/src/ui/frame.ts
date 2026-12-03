@@ -33,15 +33,20 @@ export class Framed {
 		private inner: Inner,
 		private title: string,
 		private theme: UiTheme,
-		private border: "border" | "warning" | "muted" = "border",
+		private border: "borderMuted" | "warning" = "borderMuted",
 	) {}
 
 	render(width: number): string[] {
-		const w = Math.max(6, width);
+		const title = this.theme.bold(this.theme.fg(this.border === "warning" ? "warning" : "accent", this.title));
+		if (width < 6) {
+			this.selectionLayout = undefined;
+			return [title, ...this.inner.render(width)].map(line => truncateToWidth(line, width, "…"));
+		}
+		const w = width;
 		const innerW = w - 4;
 		const rule = (s: string) => this.theme.fg(this.border, s);
-		const label = truncateToWidth(` ${this.title} `, w - 3, "…");
-		const top = `${rule("╭─")}${this.theme.bold(label)}${rule(`${"─".repeat(Math.max(0, w - 3 - visibleWidth(label)))}╮`)}`;
+		const label = truncateToWidth(` ${title} `, w - 3, "…");
+		const top = `${rule("╭─")}${label}${rule(`${"─".repeat(Math.max(0, w - 3 - visibleWidth(label)))}╮`)}`;
 		const rows = this.inner.render(innerW).map((line) => {
 			const fitted = visibleWidth(line) > innerW ? truncateToWidth(line, innerW, "…") : line;
 			return `${rule("│")} ${fitted}${" ".repeat(Math.max(0, innerW - visibleWidth(fitted)))} ${rule("│")}`;

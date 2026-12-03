@@ -3,12 +3,14 @@ import { layoutCard, type CardModel, type UiTheme } from "../ui/card.ts";
 import { Framed } from "../ui/frame.ts";
 import type { TaskSnapshot, TaskStatus } from "./bg-format.ts";
 
-const icons: Record<TaskStatus, string> = { running: "\uf110", completed: "\uf00c", failed: "\uf00d", killed: "\uf04d" };
+const icons: Record<TaskStatus, string> = { running: "↻", completed: "✓", failed: "×", killed: "■" };
 const colours: Record<TaskStatus, string> = { running: "accent", completed: "success", failed: "error", killed: "warning" };
 const clean = (text: string) => stripTerminalSequences(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 
-export function taskLabel(task: TaskSnapshot, theme: UiTheme): string {
-	return theme.fg(colours[task.status], `${icons[task.status]} ${task.status}${task.exitCode !== undefined ? ` (${task.exitCode})` : task.signal ? ` (${task.signal})` : ""}`) + ` ${clean(task.name).replace(/\s+/g, " ")} ` + theme.fg("dim", task.id);
+export function taskLabel(task: TaskSnapshot, theme: UiTheme, showId = true): string {
+	const outcome = task.exitCode ? ` (${task.exitCode})` : task.signal ? ` (${task.signal})` : "";
+	const status = theme.fg(colours[task.status], `${icons[task.status]} ${task.status}${outcome}`);
+	return `${status} ${clean(task.name).replace(/\s+/g, " ")}` + (showId ? theme.fg("muted", ` · ${task.id}`) : "");
 }
 
 export function taskRows(tasks: TaskSnapshot[], theme: UiTheme): string[] {
@@ -43,7 +45,7 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 				const count = visible.filter(task => task.status === status).length;
 				return count ? theme.fg(colours[status], `${count} ${status}`) : "";
 			}).filter(Boolean).join(theme.fg("dim", " · "));
-			const rows = [theme.fg("dim", `${open || full ? "▾" : "▸"} Jobs · `) + counts];
+			const rows = [theme.bold(`${open || full ? "▾" : "▸"} Jobs`) + theme.fg("muted", " · ") + counts];
 			if (open || full) {
 				const chosen = full ? visible : visible.slice(0, 5);
 				for (const [index, task] of chosen.entries()) rows.push(theme.fg("dim", index === chosen.length - 1 ? "└─ " : "├─ ") + taskLabel(task, theme));

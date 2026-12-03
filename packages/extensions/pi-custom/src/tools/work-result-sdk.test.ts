@@ -88,7 +88,7 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 		});
 		await session.prompt("Verify the change and report back.");
 		expect(requests).toHaveLength(3);
-		expect(rows()).toMatch(/Finishing up[\s\S]*Broad suite[\s\S]*Waiting for broad verification/);
+		expect(rows()).toMatch(/Result · Waiting for checks[\s\S]*Broad suite[\s\S]*Waiting for broad verification/);
 		writeFileSync(join(directory, "fail"), "");
 		await until(() => Boolean(session?.isIdle && rows().includes("Checking the correction")));
 		expect(requests).toHaveLength(6);

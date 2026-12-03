@@ -73,7 +73,7 @@ function updateWaitWidget(ctx: ExtensionContext, waiting: Goal["waiting"]): void
 				return rows.length > limit ? [...rows.slice(0, limit - 1), theme.fg("dim", "… /goal status for the full wait")] : rows;
 			},
 			invalidate() {},
-		}, `Goal ${waitLabel(waiting)}`, theme, "warning");
+		}, `Goal ${waitLabel(waiting)}`, theme, waiting.waitingFor === "user" ? "warning" : "borderMuted");
 		return { render: (width: number) => width < 6 ? [] : frame.render(width), invalidate: () => frame.invalidate() };
 	}, { placement: "aboveEditor" });
 }

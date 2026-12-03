@@ -103,6 +103,23 @@ describe("shimmer", () => {
 });
 
 describe("overlay frame", () => {
+	it("separates title and border roles and degrades without overflowing", () => {
+		const slots: string[] = [];
+		const palette = { ...plain, fg: (slot: string, text: string) => { slots.push(slot); return text; } };
+		const inner = { render: () => ["details"], invalidate() {} };
+		const frame = new Framed(inner, "Result", palette);
+		frame.render(24);
+		expect(new Set(slots)).toEqual(new Set(["accent", "borderMuted"]));
+		expect(frame.getSelectionLayout()?.left).toBe(2);
+		for (const width of [1, 4, 5]) {
+			expect(frame.render(width).every(row => Bun.stringWidth(row) <= width)).toBe(true);
+			expect(frame.getSelectionLayout()).toBeUndefined();
+		}
+		slots.length = 0;
+		new Framed(inner, "Input needed", palette, "warning").render(24);
+		expect(new Set(slots)).toEqual(new Set(["warning"]));
+	});
+
 	it("pads every row to the full width so nothing shows through", () => {
 		const framed = new Framed({ render: () => ["short", "a much longer line"], invalidate() {} }, "Title", plain);
 		const rows = framed.render(30);

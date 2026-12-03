@@ -108,6 +108,15 @@ describe("bash", () => {
 });
 
 describe("edit", () => {
+	it("underlines paired replacements without hard-coded backgrounds", () => {
+		const input = done("edit", { path: "a.ts" }, "");
+		input.result = { details: { diff: "-1 let size = 2\n+1 let size = 3" } };
+		const rows = (buildCard(input, deps).body as (width: number) => string[])(40);
+		expect(rows[0]).toContain("− let size = \x1b[4m2\x1b[24m");
+		expect(rows[1]).toContain("+ let size = \x1b[4m3\x1b[24m");
+		expect(rows.join("")).not.toContain("\x1b[48;");
+	});
+
 	it("reuses a width-dependent diff while measuring folded and expanded layouts", () => {
 		const input = done("edit", { path: "a.ts" }, "");
 		input.result = { details: { diff: "-1 old\n+1 new\n+2 more" } };

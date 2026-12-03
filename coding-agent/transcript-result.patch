@@ -1,9 +1,8 @@
 --- a/packages/coding-agent/src/modes/interactive/components/assistant-message.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/assistant-message.ts
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,7 @@
  import type { AssistantMessage } from "@earendil-works/pi-ai";
  import {
-+	Box,
 +	truncateToWidth,
 +	visibleWidth,
  	type Component,
@@ -17,7 +16,7 @@
  	private markdownTransformers: readonly MarkdownTransformer[];
  	private lastMessage?: AssistantMessage;
  	private hasToolCalls = false;
-@@ -95,6 +99,12 @@
+@@ -95,6 +98,12 @@
  		}
  	}
  
@@ -30,7 +29,7 @@
  	setOutputPad(padding: number): void {
  		this.outputPad = padding;
  		// Markdown takes its padding at construction.
-@@ -145,7 +155,29 @@
+@@ -145,7 +154,27 @@
  				this.contentContainer.addChild(new Spacer(1));
  				needsSpacer = false;
  			}
@@ -39,7 +38,6 @@
 +				this.contentContainer.addChild(child);
 +				return;
 +			}
-+			const inset = new Box(this.outputPad, 0);
 +			const title = this.resultTitle;
 +			let selection: {component: Component; width: number; outerWidth: number; lines: string[]; left: number; top: number; bottom: number} | undefined;
 +			const frame = {
@@ -47,21 +45,20 @@
 +				getSelectionLayout: () => selection,
 +				render: (width: number) => {
 +					if (width < 5) { selection = undefined; return child.render(width); }
-+					const inner = width - 4, rule = (s: string) => theme.fg("muted", s);
++					const inner = width - 4, rule = (s: string) => theme.fg("borderMuted", s);
 +					const label = truncateToWidth(` ${title} `, width - 3, "…");
-+					const lines = [rule("╭─") + theme.bold(label) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
++					const lines = [rule("╭─") + theme.bold(theme.fg("accent", label)) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
 +						...child.render(inner).map(line => rule("│ ") + line + " ".repeat(Math.max(0,inner-visibleWidth(line))) + rule(" │")),
 +						rule("╰" + "─".repeat(width-2) + "╯")];
 +					selection = {component: child,width: inner,outerWidth: width,lines,left:2,top:1,bottom:1};
 +					return lines;
 +				},
 +			};
-+			inset.addChild(frame);
-+			this.contentContainer.addChild(inset);
++			this.contentContainer.addChild(frame);
  		};
  
  		// Render content in order
-@@ -161,7 +193,7 @@
+@@ -161,7 +190,7 @@
  						"text",
  						text,
  						() =>
@@ -142,7 +139,7 @@
  			searchNavigationButtonStyle: (text, hovered) => (hovered ? theme.underline(text) : text),
 -			scrollToEndIndicator: (unseenTurns) => {
 +			scrollToEndIndicator: (unseenTurns, result) => {
-+				if (result) return theme.bg("selectedBg", theme.fg("text", " ↑ Scroll to top of result "));
++				if (result) return theme.bg("selectedBg", theme.bold(theme.fg("text", " ↑ Result start ")));
  				const shortcut = keyDisplayText("tui.altScreen.bottom");
  				const count = unseenTurns > 0 ? ` ${unseenTurns} new ${unseenTurns === 1 ? "turn" : "turns"} ·` : "";
  				const label = ` ↓${count} Jump to latest message${shortcut ? ` · ${shortcut}` : ""} `;

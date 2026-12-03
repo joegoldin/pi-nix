@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { registerWorkResult } from "./work-result.ts";
+import { workResultWidget } from "./work-result-ui.ts";
 import type { TaskSnapshot } from "./bg-format.ts";
 
 const task = (id: string, status: TaskSnapshot["status"] = "running"): TaskSnapshot => ({
@@ -77,7 +78,7 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 		await h.wait(["fast", "broad", "other"], "Running verification");
 		h.finish();
 		expect(h.jobs.summaryStart()).toBe(false);
-		expect(h.rows().join(" ")).toMatch(/Finishing up.*fast check.*14s.*watcher check.*Running verification/);
+		expect(h.rows().join(" ")).toMatch(/Result · Waiting for checks.*fast check.*14s.*watcher check.*Running verification/);
 		expect(h.jobs.finished(task("fast", "completed"))).toBe(true);
 		await flush();
 		expect(h.sent).toHaveLength(0);
@@ -126,6 +127,24 @@ test("the in-progress result wraps the whole status without clipping or a scroll
 			expect(rows.at(-2)).toContain("Alt+R · Show result now");
 		}
 	} finally { h.shutdown(); }
+});
+
+test("the Result panel keeps plain status labels and the full action at narrow widths", () => {
+	const slots: string[] = [];
+	const widget = workResultWidget({
+		fg(slot, text) { slots.push(`${slot}:${text}`); return `\x1b[34m${text}\x1b[39m`; },
+		bold: text => text,
+		italic: text => text,
+	}, () => ({ title: "Waiting for checks", jobs: [{ ...task("opaque-id", "failed"), name: "Local tests" }],
+		progress: "Verifying", canPublish: true }));
+	const rows = widget.render(24).map(stripTerminalSequences);
+	expect(rows.every(row => visibleWidth(row) === 24)).toBe(true);
+	const body = rows.slice(1, -1).map(row => row.slice(2, -2).trim()).join(" ");
+	expect(body).toContain("failed (1) Local");
+	expect(body).not.toContain("opaque-id");
+	expect(body).toContain("Alt+R · Show result now");
+	expect(slots).toContain("text:Verifying");
+	expect(slots).toContain("error:× failed (1)");
 });
 
 for (const cause of ["hotkey", "deadline"] as const) {

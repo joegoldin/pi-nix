@@ -257,7 +257,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	});
 
 	pi.registerMessageRenderer(MARK, (message, _options, theme) => ({
-		render: width => [truncateToWidth(theme.fg("accent", markLabel((message.details as ResultMark | undefined)?.kind)) + theme.fg("dim", " · /result to jump to the start"), width, "…")],
+		render: width => [truncateToWidth(theme.bold(theme.fg("accent", markLabel((message.details as ResultMark | undefined)?.kind))) + theme.fg("muted", " · /result to jump to the start"), width, "…")],
 		invalidate() {},
 	}));
 	pi.on("session_start", (_event, ctx) => {
@@ -281,7 +281,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 					: current.lateReview === "running" ? ["Reviewing the interim result", "The remaining checks finished. Pi will post an update only if they change the findings or verification."]
 					: current.interim ? ["Preparing interim result", "Pi will report what is verified so far and name what is still unverified. The remaining checks keep running."]
 					: reviewing ? ["Reassessing the result", "Pi is checking what these outcomes mean for the report and whether more verification is needed."]
-					: ["Finishing up", undefined];
+					: ["Waiting for checks", undefined];
 				const allJobs = [...current.jobs.values()];
 				const relevantOutcomes = outcomes(allJobs).filter(job => current.selected.has(job.id) || current.delivered.has(job.id));
 				return {
