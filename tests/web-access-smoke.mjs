@@ -26,6 +26,7 @@ try {
   const mode = join(modules, "@earendil-works/pi-coding-agent/dist/modes/interactive/theme");
   const { loadThemeFromPath, setThemeInstance, setTerminalColors } = await import(pathToFileURL(join(mode, "theme.js")));
   const { stripTerminalSequences, visibleWidth } = await import(pathToFileURL(join(modules, "@earendil-works/pi-tui/dist/index.js")));
+  const { ToolExecutionComponent } = await import(pathToFileURL(join(mode, "../components/tool-execution.js")));
   const search = tools.find(tool => tool.name === "web_search");
   const call = (tool, details, expanded, theme) => tool.renderResult({ details, content: [] }, { expanded, isPartial: false }, theme);
   for (const name of ["light", "dark"]) {
@@ -46,6 +47,19 @@ try {
         assert(top.includes(theme.panelFill(role, true)) && top.includes(theme.panelFill(role, false)));
         assert.deepEqual(rows, card.render(width));
       }
+      const receipt = new ToolExecutionComponent(tool.name, "fixture", {query:"fixture"}, {}, tool, {requestRender() {}}, root);
+      receipt.updateResult({content:[], details, isError:true});
+      const outer = theme.getBgAnsi("toolErrorBg");
+      for (const width of [22, 54, 100]) {
+        const collapsed = receipt.render(width).join("\n");
+        assert(!collapsed.includes(outer), `${title}: no outer tool background`);
+        assert(collapsed.includes(theme.panelFill(role, true)));
+      }
+      assert(receipt.render(100).join("\n").includes(theme.fg("text", details.error)), `${title}: neutral diagnostic`);
+      receipt.setExpanded(true);
+      assert(receipt.render(100).join("\n").includes(outer), "expanded diagnostics keep their upstream background");
+      receipt.setExpanded(false);
+      assert(!receipt.render(100).join("\n").includes(outer));
       const full = call(tool, details, true, theme).render(100).map(stripTerminalSequences).join("\n");
       assert(full.includes(details.error));
       if (details.responseId) assert(full.includes("response id: fixture"));

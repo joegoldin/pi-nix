@@ -34,7 +34,7 @@ export type EditorBase = new (...args: any[]) => {
 	borderColor: Colour;
 };
 
-export function createPromptEditor(Base: EditorBase, promptColour: () => Colour, decorated = true, voiceColour: DictationColour = (_slot, text) => text, panel?: () => { body: Colour; rule: Colour }) {
+export function createPromptEditor(Base: EditorBase, promptColour: () => Colour, decorated = true, voiceColour: DictationColour = (_slot, text) => text, panel?: () => { body: Colour; outline: Colour }) {
 	// SAFETY: callers supply the pinned native CustomEditor; real-editor tests cover its editing adapters.
 	const PasteEditor = createRepeatPasteEditor(Base as unknown as PasteEditorBase);
 	class PromptEditor extends createDictationEditor(PasteEditor as Parameters<typeof createDictationEditor>[0], voiceColour) {
@@ -96,21 +96,25 @@ export function createPromptEditor(Base: EditorBase, promptColour: () => Colour,
 			return super.layoutText(width);
 		}
 
+		private renderNative(width: number, outline?: Colour): string[] {
+			if (!outline) return super.render(width);
+			// Let the native editor place scroll labels and working status; color only its border glyphs.
+			const original = this.borderColor;
+			this.borderColor = outline;
+			try { return super.render(width); } finally { this.borderColor = original; }
+		}
+
 		override render(width: number): string[] {
 			this.topBorder = "";
 			this.bottomBorder = "";
-			const lines = super.render(width);
+			const paint = this.boxed && decorated ? panel?.() : undefined;
+			const lines = this.renderNative(width, paint?.outline);
 			this.selectionRows.clear();
 			if (!this.boxed) return lines;
 			// Native fullscreen copy metadata wraps the border without changing its drawing.
 			const top = this.topBorder ? lines.findIndex(line => line.includes(this.topBorder)) : -1;
 			const bottom = this.bottomBorder ? lines.findLastIndex(line => line.includes(this.bottomBorder)) : -1;
 			if (top < 0 || bottom <= top) return lines;
-			const paint = decorated ? panel?.() : undefined;
-			if (paint) {
-				lines[top] = paint.rule(lines[top]!);
-				lines[bottom] = paint.rule(lines[bottom]!);
-			}
 
 			// The icon goes in the padding of the first text row, and only when the
 			// view is not scrolled: a scrolled box's first row is not the start of
@@ -127,7 +131,7 @@ export function createPromptEditor(Base: EditorBase, promptColour: () => Colour,
 				const line = lines[i];
 				if (!decorated || !line) continue;
 				if (visibleWidth(line) === width && line.startsWith(" ") && line.endsWith(" ")) {
-					const edge = paint ? paint.rule(this.borderColor("│")) : this.borderColor("│");
+					const edge = paint ? paint.outline("│") : this.borderColor("│");
 					const body = line.slice(1, -1);
 					lines[i] = edge + (paint?.body(body) ?? body) + edge;
 				} else if (paint) lines[i] = paint.body(line);

@@ -7,12 +7,13 @@ export function failurePanel(plan, title, theme, cancelled) {
   const key = keyText("app.tools.expand");
   const hint = plan.expandHint && (key ? `${key} Show diagnostics` : "Expand for diagnostics");
   const content = new Text([
-    theme.fg(role, plan.expanded[0]),
+    theme.fg("text", plan.expanded[0]),
     ...plan.collapsed.map(line => theme.fg("dim", line)),
     ...(hint ? [theme.fg("muted", hint)] : []),
   ].join("\n"), 0, 0);
   let selection;
   return {
+    ownsResultBackground: true,
     invalidate() { content.invalidate(); },
     getSelectionLayout() { return selection; },
     render(width) {

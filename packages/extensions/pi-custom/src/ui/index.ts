@@ -302,7 +302,7 @@ export default function piUi(pi: ExtensionAPI): void {
 			() => ctx.ui.theme.getThinkingBorderColor(pi.getThinkingLevel()),
 			config.promptIcon,
 			(slot, text) => ctx.ui.theme.fg(slot === "provisional" ? "muted" : slot === "shimmer" ? "accent" : slot, text),
-			() => panelPaint(ctx.ui.theme, "borderMuted"),
+			() => ({ body: panelPaint(ctx.ui.theme, "borderMuted").body, outline: text => ctx.ui.theme.fg("customMessageLabel", text) }),
 		);
 		editor?.interruptDictation();
 		ctx.ui.setEditorComponent((tui, theme, keybindings) => (editor = new Editor(tui, theme, keybindings)) as never);
