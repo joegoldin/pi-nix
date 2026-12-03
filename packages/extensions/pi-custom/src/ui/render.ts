@@ -315,7 +315,7 @@ class LiveCard {
 			if (!record?.isPartial && record?.durationMs !== undefined) {
 				const ms = record.durationMs;
 				const duration = ms < 1000 ? `${Math.round(ms)}ms` : formatDuration(ms);
-				model.summary = [model.summary, theme.fg("dim", `Took ${duration}`)].filter(Boolean).join(" · ");
+				model.timing = theme.fg("dim", `Took ${duration}`);
 			}
 			return model;
 		};

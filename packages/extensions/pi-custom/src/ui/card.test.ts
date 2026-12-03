@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { BODY_GUTTER, type CardLayout, type CardModel, embolden, header, layoutCard, paint, type UiTheme } from "./card.ts";
+import { copyContentRows, type CopyRow } from "./selection-content.ts";
 
 const plain: UiTheme = { fg: (_s, t) => t, bold: (t) => t, italic: (t) => t };
 
@@ -76,6 +77,24 @@ describe("layoutCard", () => {
 
 	it("puts the whole card on one line in compact mode", () => {
 		expect(layoutCard(model(), layout({ mode: "compact" }), plain, 80)).toEqual(["● Read(src/a.ts) · Read 5 lines"]);
+	});
+
+	it("wraps the full compact update summary without showing the expanded body", () => {
+		const target = ".pi/todo/gram.ENQO0xCo/checklist.md";
+		const summary = `Updated ${target} with 6 additions and 0 removals`;
+		const update = model({ title: "Update", target, summary, body: ["+ task"] });
+		const expected = `Update(${target}) · ${summary}`;
+		for (const width of [65, 18, 2, 1]) {
+			const copy = { owner: {}, rows: [] as (CopyRow | undefined)[] };
+			const rows = layoutCard(update, layout({ mode: "compact" }), plain, width, copy);
+			expect(rows.length).toBeGreaterThan(1);
+			expect(rows.every((row) => Bun.stringWidth(row) <= width && !row.includes("…"))).toBe(true);
+			const selected = copyContentRows(rows, copy.rows, 0, rows.length - 1, () => ({ start: 0, end: width }));
+			expect(selected?.text).toBe(expected);
+		}
+		const expanded = layoutCard(update, layout({ mode: "compact", expanded: true }), plain, 65);
+		expect(expanded).toEqual(layoutCard(update, layout({ expanded: true }), plain, 65));
+		expect(expanded.at(-1)?.trim()).toBe("+ task");
 	});
 
 	it("lets a body line stand in for a missing summary in compact mode", () => {

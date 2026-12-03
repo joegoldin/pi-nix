@@ -5,12 +5,11 @@
 //     ⎿  Read 120 lines (ctrl+o to expand)
 //
 // Every tool renderer builds a CardModel and hands it here, so the layout rules
-// live in one place: how the header truncates, how the body collapses, and what
-// compact mode keeps. The renderers only decide what to say.
+// live in one place: how rows wrap, how the body collapses, and what compact
+// mode keeps. The renderers only decide what to say.
 //
-// A collapsed card is a summary, so its rows are clipped. An expanded card is
-// for reading, so its rows wrap, and it sits on a panel background so it reads
-// as one block apart from the prose around it.
+// A compact collapsed card wraps one logical summary line. An expanded card
+// shows details on a panel background, separate from the surrounding prose.
 
 import { sliceByColumn, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { ToolMode } from "./config.ts";
@@ -39,6 +38,8 @@ export interface CardModel {
 	state: CardState;
 	/** One themed line describing the result. */
 	summary?: string;
+	/** Themed timing kept out of the compact summary. */
+	timing?: string;
 	/** Themed body rows, shown under the summary. A function when the rows depend on the
 	 *  width left after the gutter, as a side-by-side diff does. */
 	body?: string[] | ((width: number) => string[]);
@@ -106,7 +107,7 @@ export function paint(line: string, width: number, background: string): string {
 	return `${background}${padded.replace(BG_RESET, (reset) => reset + background)}\x1b[49m`;
 }
 
-/** Lay a card out at a given width: clipped when collapsed, wrapped when expanded. */
+/** Lay a card out at a given width. */
 export function layoutCard(model: CardModel, layout: CardLayout, theme: UiTheme, width: number, copy?: CopyCapture): string[] {
 	const w = Math.max(1, width);
 	const rows = layoutRows(model, layout, theme, w, copy);
@@ -119,8 +120,8 @@ function plural(n: number): string {
 }
 
 /**
- * Whether opening the card shows anything it does not show folded: hidden rows,
- * or a header cut short. One that would not stays folded, as a click on it
+ * Whether opening the card shows anything it does not show folded, such as
+ * hidden rows. One that would not stays folded, as a click on it
  * would change nothing but the panel behind it.
  */
 export function opens(model: CardModel, layout: CardLayout, theme: UiTheme, width: number): boolean {
@@ -132,23 +133,7 @@ export function opens(model: CardModel, layout: CardLayout, theme: UiTheme, widt
 }
 
 function layoutRows(model: CardModel, layout: CardLayout, theme: UiTheme, w: number, copy?: CopyCapture): string[] {
-	if (layout.mode === "compact" && !layout.expanded) {
-		// Without a summary, the body's most telling line stands in: the last
-		// for a tail card such as command output, the first otherwise.
-		const rows = Array.isArray(model.body) ? model.body : [];
-		const said = model.summary ?? (model.tail ? rows.at(-1) : rows[0]);
-		const summary = said ? ` ${theme.fg("dim", "·")} ${said}` : "";
-		const line = fit(header(model, theme) + summary, w);
-		const text = stripTerminalSequences(line);
-		const start = text.startsWith(`${BULLET} `) ? 2 : 0;
-		copy?.rows.push({ line, start, text: text.slice(start), owner: copy.owner, id: 0, before: "" });
-		return [line];
-	}
-
-	// One logical line as rows: clipped to one row, or wrapped with the rest
-	// under the same gutter.
-	// Rows wrap rather than clip, open or folded, as Claude Code's do: a cut
-	// line hides the part of a command or path that tells it apart.
+	// Wrap one logical line and map its continuation rows back to the same text.
 	const place = (first: string, rest: string, line: string, skipPrefix = 0): string[] => {
 		const gutter = Math.max(visibleWidth(first), visibleWidth(rest));
 		const parts = wrapTextWithAnsi(line, Math.max(1, w - gutter));
@@ -177,8 +162,16 @@ function layoutRows(model: CardModel, layout: CardLayout, theme: UiTheme, w: num
 		return placed;
 	};
 
-	// Open, the header says all of it: a long or multi-line command is the
-	// thing most worth reading in full, and the collapsed one-liner cut it off.
+	if (layout.mode === "compact" && !layout.expanded) {
+		// Without a summary, the body's most telling line stands in: the last
+		// for a tail card such as command output, the first otherwise.
+		const rows = Array.isArray(model.body) ? model.body : [];
+		const said = model.summary ?? (model.tail ? rows.at(-1) : rows[0]);
+		const summary = said ? ` ${theme.fg("dim", "·")} ${said}` : "";
+		return place("", w > HEAD_INDENT.length ? HEAD_INDENT : "", header(model, theme) + summary, 2);
+	}
+
+	// Only the expanded header shows a multi-line command in full.
 	const rows: string[] = place(
 		"",
 		HEAD_INDENT,
@@ -204,7 +197,8 @@ function layoutRows(model: CardModel, layout: CardLayout, theme: UiTheme, w: num
 					: lit.fg("muted", `… +${hidden} ${plural(hidden)}`);
 
 	const lines: string[] = [];
-	if (model.summary) lines.push(model.summary);
+	const summary = [model.summary, model.timing].filter(Boolean).join(" · ");
+	if (summary) lines.push(summary);
 	if (more && model.tail) lines.push(more);
 	lines.push(...shown);
 	if (more && !model.tail) lines.push(more);

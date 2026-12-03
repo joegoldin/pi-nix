@@ -370,6 +370,24 @@ describe("Pi render context metadata", () => {
 		r.renderResult!({ content: [{ type: "text", text: "hi" }] }, { expanded: false, isPartial: true }, theme, context);
 		expect(card.render(80).map(strip).join("\n")).not.toContain("Took");
 	});
+
+	it("keeps timing and output in expanded compact cards only", () => {
+		const s = setup({ groupRuns: false, toolMode: "compact" });
+		const card = s.row("duration", "echo hi", "hi");
+		const context = s.contexts.get("duration")!;
+		const r = cardRenderers("bash", {
+			config: () => ({ ...DEFAULTS, groupRuns: false, toolMode: "compact" }),
+			highlight: (code) => code.split("\n"), languageOf: () => undefined, expandKey: () => "ctrl+o",
+		});
+		context.durationMs = 7;
+		const result = { content: [{ type: "text" as const, text: "hi" }] };
+		r.renderResult!(result, { expanded: false, isPartial: false }, theme, context);
+		expect(card.render(80).map(strip).join("\n")).not.toContain("Took");
+		r.renderResult!(result, { expanded: true, isPartial: false }, theme, context);
+		const expanded = card.render(80).map(strip).join("\n");
+		expect(expanded).toContain("Took 7ms");
+		expect(expanded).toMatch(/\n +hi/);
+	});
 });
 
 
