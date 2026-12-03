@@ -17,11 +17,13 @@
 // every row reports the pointer for the hover highlight.
 
 import {
+	Text,
 	backgroundAnsi,
 	type Color,
 	mixColors,
 	type TerminalColorMode,
 	truncateToWidth,
+	visibleWidth,
 	stripTerminalSequences,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
@@ -41,7 +43,7 @@ import {
 	type ToolRun,
 } from "./group.ts";
 import type { HoverTracker } from "./hover.ts";
-import { BUILT_IN_TOOLS, buildCard, type CardDeps, type ToolResultLike } from "./tools.ts";
+import { BUILT_IN_TOOLS, buildCard, displayPath, textOf, type CardDeps, type ToolResultLike } from "./tools.ts";
 
 /** What renderResult leaves for the card. Lives in pi's per-row renderer state. */
 interface RowRecord {
@@ -150,6 +152,7 @@ const EMPTY = { render: () => [] as string[], invalidate() {} };
 
 class LiveCard {
 	/** Rows the run's line takes at the top, which take clicks for the run rather than the card. */
+	spacerGuide?: string;
 	private headerRows = 0;
 	private run: ToolRun | undefined;
 	/** Whether the card, as last drawn, has anything more to show open. */
@@ -213,12 +216,17 @@ class LiveCard {
 	}
 
 	private renderRows(w: number, config: UiConfig, plan: RowPlan): string[] {
+		this.spacerGuide = undefined;
 		const backgrounds = backgroundsFor(this.theme);
 		const rows: string[] = [];
 		this.run = plan.header;
-		if (plan.header) {
+		const singleton = !!plan.header && plan.inPanel && plan.header.calls.length === 1 && this.toolName === "read";
+		if (plan.header && !singleton) {
 			const hovered = this.deps.hover?.isHovered(`run:${plan.header.id}`) ?? false;
-			rows.push(truncateToWidth(runSummary(plan.header, this.theme, hovered, plan.live), w, "…"));
+			const reads = !plan.live && plan.header.calls.every(call => call.toolName === "read" && !call.failed && typeof call.args.path === "string");
+			const paths = reads ? plan.header.calls.map(call => displayPath(String(call.args.path), this.context.cwd)) : [];
+			const title = paths.length === 1 ? `Read ${paths[0]}` : paths.length ? `Read ${paths.length} files · ${paths.join(", ")}` : undefined;
+			rows.push(truncateToWidth(title ? this.theme.fg(hovered ? "text" : "dim", title) : runSummary(plan.header, this.theme, hovered, plan.live), w, "…"));
 
 			if (hovered && backgrounds.hover) {
 				for (let i = 0; i < rows.length; i++) rows[i] = paint(rows[i], w, backgrounds.hover);
@@ -227,7 +235,28 @@ class LiveCard {
 		this.headerRows = rows.length;
 		this.selectionRows = rows.map(() => undefined);
 		if (plan.thinking?.length) rows.push(...this.thoughts(plan.thinking, backgrounds, w));
-		if (plan.card) rows.push(...this.card(config, plan.inPanel, backgrounds, w));
+		if (plan.card) {
+			const run = plan.inPanel ? this.runs(config)?.model.runOf(this.context.toolCallId) : undefined;
+			const info = this.context.state.piUi?.result?.details as { piBashBatch?: {index:number; count:number} } | undefined;
+			const batch = !run && this.toolName === "bash" ? info?.piBashBatch : undefined;
+			const groupedReads = !!run && run.calls.length > 1 && run.calls.every(call => call.toolName === "read");
+			const guided = (groupedReads || !!batch) && w > 6;
+			if (batch?.index === 0) {
+				rows.push(truncateToWidth(this.theme.fg("dim", `Ran in parallel · ${batch.count} Bash calls`),w,"…"));
+				this.selectionRows.push(undefined);
+			}
+			if (guided && (batch ? batch.index > 0 : run?.id !== this.context.toolCallId)) this.spacerGuide = this.theme.fg("dim", "  │");
+			const start = rows.length;
+			const card = this.card(config, plan.inPanel, backgrounds, guided ? w - 5 : w, singleton);
+			const last = batch ? batch.index === batch.count - 1 : run?.calls.at(-1)?.id === this.context.toolCallId;
+			for (const [i,line] of card.entries()) {
+				const prefix = guided ? (i ? (last ? "     " : "  │  ") : (last ? "  └─ " : "  ├─ ")) : "";
+				rows.push(prefix ? this.theme.fg("dim", prefix) + line : line);
+				const mapped = this.selectionRows[start+i];
+				if (mapped && prefix) this.selectionRows[start+i] = {...mapped, start:mapped.start+prefix.length,line:rows[start+i]!};
+			}
+			if (singleton) this.headerRows = rows.length;
+		}
 		return rows;
 	}
 
@@ -259,8 +288,11 @@ class LiveCard {
 		return panel ? rows.map((row) => paint(row, width, panel)) : rows;
 	}
 
-	private card(config: UiConfig, inPanel: boolean, backgrounds: Omit<Backgrounds, "key">, width: number): string[] {
+	private card(config: UiConfig, inPanel: boolean, backgrounds: Omit<Backgrounds, "key">, width: number, singleton: boolean): string[] {
 		const record = this.context.state.piUi;
+		const blocked = record?.isError && (record.result?.details as {piBlockedBeforeExecution?: boolean} | undefined)?.piBlockedBeforeExecution === true;
+		const framed = blocked && width >= 12;
+		const innerWidth = framed ? width - 4 : width;
 		const build = (theme: UiTheme) => {
 			const model = buildCard(
 				{
@@ -274,6 +306,11 @@ class LiveCard {
 				},
 				{ theme, config, highlight: this.deps.highlight, languageOf: this.deps.languageOf, diff: this.deps.diff },
 			);
+			if (blocked) {
+				const reason = textOf(record?.result);
+				model.summary = theme.fg("error", "Tool did not run");
+				model.body = reason.split("\n");
+			}
 			if (!record?.isPartial && record?.durationMs !== undefined) {
 				const ms = record.durationMs;
 				const duration = ms < 1000 ? `${Math.round(ms)}ms` : formatDuration(ms);
@@ -284,7 +321,7 @@ class LiveCard {
 		const plain = build(this.theme);
 		const layout: CardLayout = {
 			mode: config.toolMode === "compact" ? "compact" : "on",
-			expanded: record?.expanded ?? this.context.expanded,
+			expanded: singleton || (record?.expanded ?? this.context.expanded),
 			collapsedLines: config.collapsedLines,
 			expandedLines: config.expandedLines,
 			// Set below: it shows only beside hidden rows, which a card with
@@ -293,18 +330,36 @@ class LiveCard {
 		};
 		// A card with nothing more to show stays folded: no panel, no lighting
 		// up under the pointer, and a click on it is not passed on.
-		this.opens = opens(plain, layout, this.theme, width);
+		this.opens = singleton || opens(plain, layout, this.theme, innerWidth);
 		layout.expanded &&= this.opens;
-		layout.hovered = this.opens && (this.deps.hover?.isHovered(`card:${this.context.toolCallId}`) ?? false);
+		layout.hovered = this.opens && (this.deps.hover?.isHovered(`${singleton ? "run" : "card"}:${this.context.toolCallId}`) ?? false);
 		layout.background = layout.hovered ? backgrounds.hover : layout.expanded || inPanel ? backgrounds.panel : undefined;
 		const theme = layout.hovered ? brightened(this.theme) : this.theme;
 		layout.expandHint = theme.fg("muted", `(click or ${this.deps.expandKey()})`);
 		// The header keeps its colours; only what is under it lights up.
 		const component = new CardComponent(layout.hovered ? build(theme) : plain, layout, this.theme);
-		const lines = component.render(width);
+		const lines = component.render(innerWidth);
 		const owner = {};
-		this.selectionRows.push(...(component.getSelectionRows(width) ?? lines.map(() => undefined)).map(row => row && { ...row, owner }));
-		return lines;
+		const selection = component.getSelectionRows(innerWidth) ?? lines.map(() => undefined);
+		if (!framed) {
+			this.selectionRows.push(...selection.map(row => row && { ...row, owner }));
+			return lines;
+		}
+		const edge = (v: string) => this.theme.fg("error", v);
+		const reason = textOf(record?.result);
+		const label = /The user explicitly declined\.|^The user (?:declined|denied) this/.test(reason) ? "Declined" : "Blocked";
+		const title = ` ${label} `;
+		const output = [edge("╭─" + title + "─".repeat(width-3-title.length) + "╮")];
+		this.selectionRows.push(undefined);
+		for (const [i,line] of lines.entries()) {
+			const body = edge("│ ") + line + " ".repeat(Math.max(0,innerWidth-visibleWidth(line))) + edge(" │");
+			output.push(body);
+			const row = selection[i];
+			this.selectionRows.push(row && {...row, owner, line:body, start:row.start+2});
+		}
+		output.push(edge("╰" + "─".repeat(width-2) + "╯"));
+		this.selectionRows.push(undefined);
+		return output;
 	}
 
 	/**
@@ -375,6 +430,18 @@ export function createResolver(deps: RendererDeps) {
 		if (deps.config().toolMode === "off") return next();
 		if (BUILT_IN_TOOLS.has(toolName)) return cardRenderers(toolName, deps);
 		const theirs = next();
+		if (toolName === "synthetic_web_search" && theirs?.renderResult) {
+			const original = theirs.renderResult;
+			return {...theirs, renderResult(result, options, theme, ctx) {
+				const hits = result.details?.results;
+				if (!options.expanded && !options.isPartial && !ctx.isError && Array.isArray(hits) && typeof hits[0]?.title === "string") {
+					const title = stripTerminalSequences(hits[0].title).replace(/\s+/g," ");
+					const more = hits.length > 1 ? ` · ${hits.length-1} more` : "";
+					return new Text(theme.fg("toolOutput",title) + theme.fg("dim",`${more} · search hits · ${ctx.keyHint("app.tools.expand","to expand")}`),0,0);
+				}
+				return original(result,options,theme,ctx);
+			}};
+		}
 		if (theirs?.renderCall || theirs?.renderResult) return theirs;
 		return cardRenderers(toolName, deps);
 	};

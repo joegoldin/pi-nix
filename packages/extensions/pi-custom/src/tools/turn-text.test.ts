@@ -15,7 +15,7 @@ describe("summaryText", () => {
 	const at = Date.UTC(2026, 9, 6, 18, 11);
 	it("reads like Claude Code's, without the verbs", () => {
 		expect(summaryText({ elapsedMs: 57_000, doneAt: at, shells: 1, failed: false }, "en-US", "UTC")).toBe(
-			"✻ Worked for 57s · done 6:11 PM · 1 shell still running",
+			"Worked for 57s · done 6:11 PM · 1 shell still running",
 		);
 	});
 

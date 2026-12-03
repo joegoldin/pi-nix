@@ -33,6 +33,11 @@ export interface BlockAsk {
 	futureScope?: string;
 }
 
+// Render untrusted control characters as text, never as terminal styling or cursor motion.
+function displayText(value: string): string {
+	return value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 export class BlockPromptView {
 	private expanded = false;
 	private top = 0;
@@ -49,36 +54,47 @@ export class BlockPromptView {
 		const { theme, prompt, ask } = this;
 		if (this.expanded) return this.explanation(width);
 		const { title, target } = callLabel(ask.toolName, ask.input);
-		const lines = [`${theme.fg("warning", "●")} ${theme.bold(title)}${target ? theme.fg("muted", `(${target})`) : ""}`];
-		const wrapped = wrapTextWithAnsi(ask.reason, Math.max(1, width - 5));
-		wrapped.forEach((part, i) => lines.push(theme.fg("muted", `${i === 0 ? "  ⎿  " : "     "}${part}`)));
+		const input = ask.input as { command?: unknown } | null;
+		const command = typeof input?.command === "string" ? input.command : target;
+		const lines = [theme.bold(`${title} · approval required`)];
+		const wrap = (value: string) => wrapTextWithAnsi(displayText(value), Math.max(1, width - 2));
+		const preview = (value: string, limit: number) => {
+			const rows = wrap(value);
+			lines.push(...rows.slice(0, limit).map(row => `  ${row}`));
+			if (rows.length > limit) lines.push(theme.fg("muted", "  … e for full details"));
+		};
+		if (command) preview(command, 3);
+		lines.push("", theme.bold("Why approval is needed"));
+		preview(ask.reason, 3);
+		if (ask.scope) lines.push("", theme.bold("Remembered scope"), ...wrap(ask.scope).map(row => `  ${row}`));
 		lines.push("");
-		if (ask.scope) lines.push(...wrapTextWithAnsi(`Remembered scope: ${ask.scope}`, Math.max(1, width)).map((line) => theme.fg("muted", line)), "");
 		prompt.choices.forEach((choice, i) => {
 			const here = i === prompt.cursor;
 			const label = `${choice.label} ${theme.fg("dim", `(${choice.key})`)}`;
 			lines.push(here ? `${theme.fg("accent", "❯ ")}${theme.bold(label)}` : `  ${label}`);
 			if (choice.answer === "allow-future" && ask.futureScope)
-				lines.push(...wrapTextWithAnsi(`    ${ask.futureScope}`, Math.max(1, width)).map(line => theme.fg("dim", line)));
+				lines.push(...wrapTextWithAnsi(`    ${displayText(ask.futureScope)}`, Math.max(1, width)).map(line => theme.fg("dim", line)));
 		});
 		lines.push("");
 		if (!prompt.timerStopped) {
 			const left = prompt.secondsLeft();
 			lines.push(theme.fg(left < URGENT_SECONDS ? "warning" : "dim", `No answer in ${left}s keeps the block`));
 		}
-		lines.push(theme.fg("dim", `${ask.scope ? "y allow scope · " : ""}${ask.futureScope ? "f allow future · " : ""}${ask.scopeOnly ? "" : "Y allow once · "}n or Esc deny · e explain`));
+		lines.push(theme.fg("dim", "↑/↓ choose · Enter confirm · Esc deny · e details"));
 		return lines;
 	}
 
 	private explanation(width: number): string[] {
 		const { ask, theme } = this;
-		const wrap = (text: string) => wrapTextWithAnsi(text, Math.max(1, width));
+		const wrap = (text: string) => wrapTextWithAnsi(displayText(text), Math.max(1, width));
 		const input = ask.input && typeof ask.input === "object" ? ask.input as Record<string, unknown> : {};
 		const rows = [
 			theme.bold("Why approval is needed"),
 			...wrap(ask.reason),
 			"",
 			...(typeof input.command === "string" ? [theme.bold("Exact command (not executed)"), ...wrap(input.command), ""] : []),
+			...(ask.scope ? [theme.bold("Scope if remembered"), ...wrap(ask.scope), ""] : []),
+			...(ask.futureScope ? [theme.bold("Scope for future sessions"), ...wrap(ask.futureScope), ""] : []),
 			theme.bold("Full tool input"),
 			...wrap(JSON.stringify(ask.input ?? null, null, 2)),
 		];

@@ -267,7 +267,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 			repaint = () => tui.requestRender();
 			return workResultWidget(theme, () => {
 				const current = work;
-				if (!current?.checkpoint) return !busy && latest ? "jump" : undefined;
+				if (!current?.checkpoint) return undefined;
 				const running = pending(selected(current));
 				const reviewing = busy || !running.length;
 				const title = prompting ? "Waiting for you" : current.interim ? "Preparing interim result" : reviewing ? "Reassessing the result" : "Finishing up";
@@ -279,7 +279,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 					progress: current.interim ? undefined : current.progress,
 					canPublish: Boolean(running.length && !current.interim && !prompting),
 				};
-			}, () => jump(ctx));
+			});
 		}, { placement: "aboveEditor" });
 	});
 	pi.on("session_shutdown", () => {

@@ -9,6 +9,7 @@
 import { relative, isAbsolute } from "node:path";
 import type { CardModel, CardState, UiTheme } from "./card.ts";
 import type { UiConfig } from "./config.ts";
+import { reviewDiff } from "./review-diff.ts";
 import { countChanges, parseDiff, renderDiffRows } from "./diff.ts";
 import { iconFor } from "./icons.ts";
 import { taskLabel, taskRows } from "../tools/bg-ui.ts";
@@ -118,7 +119,7 @@ function numberedCode(text: string, path: string, firstLine: number, deps: CardD
 	const highlighted = deps.highlight(text, deps.languageOf(path));
 	const last = firstLine + highlighted.length - 1;
 	const w = String(last).length;
-	return highlighted.map((line, i) => `${deps.theme.fg("dim", String(firstLine + i).padStart(w))}  ${line}`);
+	return highlighted.map((line, i) => `${deps.theme.fg("dim", String(firstLine + i).padStart(w) + " │")} ${line}`);
 }
 
 const PI_DOCS = /\/@earendil-works\/pi-coding-agent\/(docs|examples)\/(.+)$/;
@@ -195,7 +196,7 @@ function bashCard(input: CardInput, deps: CardDeps): CardModel {
 	return {
 		...model,
 		state: code !== undefined && code !== 0 ? "error" : model.state,
-		summary: status,
+		summary: status && code ? [status, lines.find(line => /error|failed|exception|not found|denied|fatal/i.test(line)) ?? lines.find(Boolean)].filter(Boolean).join(" · ") : status,
 		body: [...lines, ...tailNotes],
 	};
 }
@@ -218,16 +219,17 @@ function editCard(input: CardInput, deps: CardDeps): CardModel {
 	return {
 		...model,
 		summary,
-		body: diffBody(rows, deps),
+		body: diffBody(rows, path, deps),
 	};
 }
 
-function diffBody(rows: ReturnType<typeof parseDiff>, deps: CardDeps): (width: number) => string[] {
+function diffBody(rows: ReturnType<typeof parseDiff>, path: string, deps: CardDeps): (width: number) => string[] {
 	let cached: { width: number; lines: string[] } | undefined;
 	return (width) => {
 		// A card measures both folded and open before painting; all three use the same body width.
 		if (cached?.width !== width) {
-			cached = { width, lines: renderDiffRows(rows, deps.config.diffLayout, deps.config.diffSplitMinWidth, width, deps.theme) };
+			const split = deps.config.diffLayout === "split" || (deps.config.diffLayout === "auto" && width >= deps.config.diffSplitMinWidth);
+			cached = { width, lines: split ? renderDiffRows(rows, "split", deps.config.diffSplitMinWidth, width, deps.theme) : reviewDiff(rows, width, path, deps) };
 		}
 		return cached.lines;
 	};
@@ -251,7 +253,7 @@ function writeCard(input: CardInput, deps: CardDeps): CardModel {
 				"toolDiffRemoved",
 				plural(removed, "removal"),
 			)}`,
-			body: diffBody(rows, deps),
+			body: diffBody(rows, path, deps),
 		};
 	}
 	// A new file (or one whose old content is unknown) is shown as Claude Code

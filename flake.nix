@@ -93,6 +93,7 @@
               ./coding-agent/panel-mouse-focus.patch
               ./coding-agent/selection-copy.patch
               ./coding-agent/shell-card-frame.patch
+              ./coding-agent/transcript-result.patch
             ];
           };
 

@@ -110,10 +110,11 @@ Replaces pi-btw; the independent conversation workflow was inspired by
 
 ## Work results (`work-result.ts`)
 
-In the interactive transcript, the final reply is marked **Result** without
-changing its text. Use **Jump to latest result** above the editor, or `/result`,
-to go to the start of the full reply on the current branch. Navigation uses the
-fullscreen transcript.
+The interactive transcript frames the original reply as **Result**, **Interim result**
+or **Result update**, without changing its text. In fullscreen, `/result` jumps
+to the latest result on this branch. At the bottom, **Scroll to top of result**
+appears only when that result is taller than the viewport and its beginning is
+offscreen. Scrolling up restores the usual **Jump to latest message** button.
 
 When only specific background checks remain, the agent can pass their `bg_run`
 IDs to `work_result_wait`. The panel above the editor tracks progress, job names,
@@ -136,7 +137,7 @@ their existing workflow.
 ## Run summary (`turn.ts`, `turn-text.ts`)
 
 After a run of at least `turnSummaryMinSeconds` (5 by default, in `/ui`), a dim
-line marks where it ended: `✻ Worked for 57s · done 11:11 AM · 1 shell still
+line marks where it ended: `Worked for 57s · done 11:11 AM · 1 shell still
 running`, or `✗ Failed after 57s · …` when the run ended on an error. Interrupted runs get none. It is written once
 Pi settles, stays in the transcript, and is filtered out of every model request.
 When a work-result checkpoint spans several model runs, the timer covers the

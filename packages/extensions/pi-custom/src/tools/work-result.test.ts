@@ -64,7 +64,7 @@ function harness(waitMs?: number) {
 		command: (name: string) => commands.get(name)?.("", ctx),
 		key: (data: string) => editorInput?.(data),
 		rows: (width = 80) => widget!.render(width),
-		click: (y: number, x = 0) => widget!.handleMouse({ type: "click", button: "left", y, x }),
+		click: (y: number, x = 0) => widget!.handleMouse?.({ type: "click", button: "left", y, x }),
 		shutdown: () => emit("session_shutdown"),
 	};
 }
@@ -104,10 +104,10 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 		expect(h.jobs.summaryStart()).toBeNumber();
 		expect(h.sent.at(-1)?.message.details).toEqual({ entryId: "full", kind: "final" });
 		expect(h.branch.find(entry => entry.id === "full").message.content[0].text).toBe(answer);
-		expect(h.rows()).toEqual(["↑ Jump to latest result · /result"]);
+		expect(h.rows()).toEqual([]);
 		h.click(0);
 		await h.command("result");
-		expect(h.jumps).toEqual(["full", "full"]);
+		expect(h.jumps).toEqual(["full"]);
 		expect(h.jobs.finished(task("watcher", "completed"))).toBe(false);
 	} finally { h.shutdown(); }
 });
@@ -149,7 +149,7 @@ for (const cause of ["hotkey", "deadline"] as const) {
 			h.answer("interim", "The wider check is not verified yet.");
 			h.finish();
 			expect(h.sent.at(-1)?.message.details).toEqual({ entryId: "interim", kind: "interim" });
-			expect(h.rows()).toEqual(["↑ Jump to latest result · /result"]);
+			expect(h.rows()).toEqual([]);
 			expect(h.jobs.finished(task("slow", "failed"))).toBe(true);
 			await flush();
 			expect(h.sent).toHaveLength(3);

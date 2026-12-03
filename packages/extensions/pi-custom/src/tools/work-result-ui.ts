@@ -1,4 +1,4 @@
-import { stripTerminalSequences, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import type { UiTheme } from "../ui/card.ts";
 import { Framed } from "../ui/frame.ts";
 import type { TaskSnapshot } from "./bg-format.ts";
@@ -16,18 +16,11 @@ type Panel = {
 	canPublish: boolean;
 };
 
-export function workResultWidget(theme: UiTheme, view: () => Panel | "jump" | undefined, jump: () => void) {
-	let jumpWidth = 0;
+export function workResultWidget(theme: UiTheme, view: () => Panel | undefined) {
 	return {
 		render(width: number) {
-			jumpWidth = 0;
 			const panel = view();
 			if (!panel) return [];
-			if (panel === "jump") {
-				const link = truncateToWidth("↑ Jump to latest result · /result", width, "…");
-				jumpWidth = visibleWidth(link);
-				return [theme.fg("dim", link)];
-			}
 			const title = theme.fg("accent", `◌ ${panel.title}`);
 			if (width < 6) return [truncateToWidth(title, width, "…")];
 			const rows = panel.jobs.slice(0, 5).map(job =>
@@ -36,11 +29,6 @@ export function workResultWidget(theme: UiTheme, view: () => Panel | "jump" | un
 			if (panel.progress) rows.push(theme.fg("dim", panel.progress));
 			if (panel.canPublish) rows.push(theme.fg("accent", "Alt+R") + theme.fg("dim", " · Show result now"));
 			return new Framed({ render: () => rows, invalidate() {} }, title, theme, "muted").render(width);
-		},
-		handleMouse(event: TuiMouseEvent) {
-			if (event.type !== "click" || event.button !== "left" || event.y !== 0 || event.x >= jumpWidth) return;
-			jump();
-			return { handled: true, render: true };
 		},
 		invalidate() {},
 	};

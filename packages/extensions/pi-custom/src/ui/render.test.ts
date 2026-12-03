@@ -38,7 +38,7 @@ function setup(config: Partial<UiConfig> = {}) {
 	};
 	const contexts = new Map<string, RenderContextLike>();
 	/** A tool row as pi drives it: renderResult records, renderCall draws. */
-	function row(id: string, command: string, output: string, opts: { isError?: boolean; expanded?: boolean } = {}) {
+	function row(id: string, command: string, output: string, opts: { isError?: boolean; expanded?: boolean; details?: unknown } = {}) {
 		const r = cardRenderers("bash", deps);
 		const context: RenderContextLike = {
 			args: { command },
@@ -51,7 +51,7 @@ function setup(config: Partial<UiConfig> = {}) {
 			invalidate: () => repaints++,
 		};
 		contexts.set(id, context);
-		r.renderResult?.({ content: [{ type: "text", text: output }] }, { expanded: context.expanded, isPartial: false }, theme, context);
+		r.renderResult?.({ content: [{ type: "text", text: output }], details: opts.details }, { expanded: context.expanded, isPartial: false }, theme, context);
 		return r.renderCall?.(context.args, theme, context) as {
 			render(width: number): string[];
 			handleMouse(event: TuiMouseEvent): { handled?: boolean; render?: boolean } | undefined;
@@ -369,5 +369,26 @@ describe("Pi render context metadata", () => {
 		expect(card.render(80).map(strip).join("\n")).toContain("Took 0ms");
 		r.renderResult!({ content: [{ type: "text", text: "hi" }] }, { expanded: false, isPartial: true }, theme, context);
 		expect(card.render(80).map(strip).join("\n")).not.toContain("Took");
+	});
+});
+
+
+describe("recorded provenance", () => {
+	it("frames a pre-execution denial but not the same text written to stderr", () => {
+		const { row } = setup();
+		const reason = "The user declined this action. Nothing ran.";
+		const declined = row("blocked", "publish", reason, {isError:true, details:{piBlockedBeforeExecution:true}});
+		expect(declined.render(72).map(strip).join("\n")).toContain("╭─ Declined ");
+		expect(row("executed", "publish", reason, {isError:true}).render(72).map(strip).join("\n")).not.toContain("╭─ Declined");
+		expect(row("policy", "publish", "Policy blocked this call", {isError:true, details:{piBlockedBeforeExecution:true}}).render(72).map(strip).join("\n")).toContain("╭─ Blocked ");
+	});
+
+	it("connects the two members of a recorded parallel Bash batch", () => {
+		const { row } = setup();
+		const first = row("build", "make", "Built", {details:{piBashBatch:{index:0,count:2}}});
+		const last = row("test", "make test", "2 passed", {details:{piBashBatch:{index:1,count:2}}});
+		expect(first.render(70).map(strip).join("\n")).toMatch(/Ran in parallel · 2 Bash calls[\s\S]*├─/);
+		expect(last.render(70).map(strip).join("\n")).toContain("└─");
+		expect(row("solo", "make", "Built").render(70).map(strip).join("\n")).not.toContain("parallel");
 	});
 });

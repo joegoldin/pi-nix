@@ -62,8 +62,7 @@ export function registerRunSummary(pi: ExtensionAPI, config: () => UiConfig, run
 		const details = message.details as RunSummary | undefined;
 		const text = details ? summaryText(details) : String(message.content);
 		// Dim throughout, as Claude Code's is; only a failure's mark is coloured.
-		const [mark, ...rest] = text.split(" ");
-		const markColour = details?.failed ? "error" : "dim";
-		return { render: () => [`${theme.fg(markColour as never, mark ?? "")} ${theme.fg("dim", rest.join(" "))}`], invalidate() {} };
+		const failed = text.startsWith("✗ ");
+		return { render: () => [" ".repeat(_options.outputPad ?? 1) + (failed ? theme.fg("error", "✗ ") : "") + theme.fg("dim", failed ? text.slice(2) : text)], invalidate() {} };
 	});
 }

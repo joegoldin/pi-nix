@@ -95,7 +95,8 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 		expect(requests[3]).toContain("<exit-code>7</exit-code>");
 		expect(rows()).toMatch(/Corrective rerun[\s\S]*Checking the correction/);
 		writeFileSync(join(directory, "pass"), "");
-		await until(() => rows().includes("Jump to latest result"));
+		await until(() => manager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === "pi-custom:work-result"));
+		expect(rows()).toBe("");
 		expect(requests).toHaveLength(7);
 		expect(requests[6]).toContain("<status>completed</status>");
 		const branch = manager.getBranch();

@@ -32,7 +32,7 @@ export function clock(at: number, locale?: string, timeZone?: string): string {
 }
 
 export function summaryText(s: RunSummary, locale?: string, timeZone?: string): string {
-	const parts = [s.failed ? `✗ Failed after ${duration(s.elapsedMs)}` : `✻ Worked for ${duration(s.elapsedMs)}`, `done ${clock(s.doneAt, locale, timeZone)}`];
+	const parts = [s.failed ? `✗ Failed after ${duration(s.elapsedMs)}` : `Worked for ${duration(s.elapsedMs)}`, `done ${clock(s.doneAt, locale, timeZone)}`];
 	if (s.shells > 0) parts.push(`${s.shells} ${s.shells === 1 ? "shell" : "shells"} still running`);
 	return parts.join(" · ");
 }

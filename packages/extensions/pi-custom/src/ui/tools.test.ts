@@ -59,7 +59,7 @@ describe("read", () => {
 		expect(card.title).toBe("Read");
 		expect(card.target).toBe("a.ts");
 		expect(card.summary).toBe("Read 2 lines");
-		expect(card.body).toEqual(["10  x", "11  y"]);
+		expect(card.body).toEqual(["10 │ x", "11 │ y"]);
 	});
 
 	it("names pi's own documentation instead of its store path", () => {
@@ -92,7 +92,7 @@ describe("bash", () => {
 	it("marks a failing command as an error with its exit code", () => {
 		const card = buildCard(done("bash", { command: "false" }, "nope\n\nCommand exited with code 1"), deps);
 		expect(card.state).toBe("error");
-		expect(card.summary).toBe("exit 1");
+		expect(card.summary).toBe("exit 1 · nope");
 	});
 
 	it("says when a command printed nothing", () => {
@@ -140,7 +140,7 @@ describe("write", () => {
 	it("counts what it wrote from the arguments, since the result does not say", () => {
 		const card = buildCard(done("write", { path: "a.md", content: "one\ntwo\n" }, "Successfully wrote"), deps);
 		expect(card.summary).toBe("Wrote 2 lines to a.md");
-		expect(card.body).toEqual(["1  one", "2  two"]);
+		expect(card.body).toEqual(["1 │ one", "2 │ two"]);
 	});
 });
 

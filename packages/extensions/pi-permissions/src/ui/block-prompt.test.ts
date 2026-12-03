@@ -141,13 +141,26 @@ describe("the ask before a block", () => {
 		expect(view.render(60).join("\n")).not.toContain("No answer in");
 	});
 
+	it("keeps choices visible for multiline calls and exposes the unabridged command safely in details", () => {
+		const command = "line\n".repeat(12) + "last argument\u001b[2J";
+		const p = new BlockPrompt(30_000);
+		const view = new BlockPromptView(p, {toolName: "bash", input: {command}, reason: "Review the destination.", timeoutSeconds: 30}, plain, () => 80);
+		const summary = view.render(45).join("\n");
+		expect(summary).toContain("… e for full details");
+		expect(summary).toContain("Deny (n)");
+		view.handleInput("e");
+		const detail = view.render(45).join("\n");
+		expect(detail).toContain("last argument\\u001b[2J");
+		expect(detail).not.toContain("\u001b[2J");
+		expect(p.result).toBeUndefined();
+	});
+
 	it("names the call, gives the reason, and counts down", () => {
 		const c = clock();
 		const p = new BlockPrompt(30_000, c.now);
 		const view = new BlockPromptView(p, { toolName: "bash", input: { command: "rm -rf build" }, reason: "Deletes files.", timeoutSeconds: 30 }, plain);
 		const lines = view.render(60);
-		expect(lines[0]).toBe("● Bash(rm -rf build)");
-		expect(lines[1]).toBe("  ⎿  Deletes files.");
+		expect(lines.slice(0, 5)).toEqual(["Bash · approval required", "  rm -rf build", "", "Why approval is needed", "  Deletes files."]);
 		expect(lines).toContain("❯ Allow once (Y)");
 		expect(lines).toContain("  Deny (n)");
 		expect(lines).toContain("No answer in 30s keeps the block");
