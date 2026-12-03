@@ -54,7 +54,9 @@ assert.deepEqual(replay.filter((item) => item.type === "function_call_output").m
 
 // Model selection and package filters rely on the upgraded minimatch API.
 const { minimatch } = require("minimatch");
-assert.equal(require("minimatch/package.json").version, "11.0.3");
+assert.equal(require("minimatch/package.json").version, "11.0.10");
+assert.equal(require("cross-spawn/package.json").version, "7.1.2");
+assert.equal(require("ws/package.json").version, "8.23.1");
 for (const [value, pattern, options, expected] of [
   ["openai/GPT-6", "openai/gpt-*", { nocase: true }, true],
   ["anthropic/claude-sonnet", "openai/*", { nocase: true }, false],

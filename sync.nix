@@ -58,6 +58,7 @@ pkgs.writeShellApplication {
       fi
 
       pushd "$tmpdir" >/dev/null
+      ${pkgs.patch}/bin/patch -p1 < ${./coding-agent/runtime-dependencies.patch}
       pi-patch
 
       npm dedupe --package-lock-only --ignore-scripts

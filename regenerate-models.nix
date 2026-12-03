@@ -28,6 +28,7 @@ pkgs.writeShellApplication {
       cp package-lock.json "$tmpdir/package-lock.json"
 
       pushd "$tmpdir" >/dev/null
+      ${pkgs.patch}/bin/patch -p1 < ${./coding-agent/runtime-dependencies.patch}
       pi-patch
       npm ci --ignore-scripts --no-audit
 
