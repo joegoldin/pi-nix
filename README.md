@@ -205,9 +205,10 @@ and visual padding, rejoins soft wraps, and keeps real line breaks, spaces,
 and typed `|` or `│` characters. In regular mode, selection belongs to your
 terminal; Pi cannot remove decorations from that clipboard text.
 
-Drag between two cells in the same rendered Markdown table to select a
-rectangle of whole cells. One column copies as plain text, one value per row;
-multiple columns copy as tab-separated text. A wrapped cell still copies as
+Drag within one Markdown table cell to copy just the selected text, even
+across a wrapped line. Drag into another cell to select whole cells: across
+for a row, down for a column, or diagonally for a rectangle. One column copies
+as plain text, one value per row; multiple columns copy as tab-separated text. A wrapped cell still copies as
 one value. A drag that starts or ends outside the table uses normal text
 selection. The jump-to-latest button counts user turns that start below the
 viewport, not the assistant output still streaming from a visible turn.

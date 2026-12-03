@@ -122,3 +122,66 @@ viewport.setSidebar(panel);
 frame = renderLayoutFrame(viewport.root, 140, 10, () => {});
 assert.equal(getScrollViewBox(frame, log), undefined, "short terminals hide the sidebar too");
 console.log("sidebar: layout, resize visibility, dock width, source navigation, branch rejection, focus, ownership and disposal passed");
+
+// Drive the packaged fullscreen compositor and SGR mouse path, including a table inside a Result frame.
+const { AssistantMessageComponent } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/components/assistant-message.js");
+const { stripTerminalSequences } = await load("@earendil-works/pi-tui/dist/utils.js");
+const transcript = new Container(), view = new ScrollView(transcript, { primary: true, follow: "end" });
+const display = { ...terminal, rows: 12, columns: 60 }, copies = [];
+const screen = new TuiAltScreen(display, false, undefined, {
+  scrollToEndIndicator: (_, result) => result ? "↑ Result start" : "↓ Latest",
+  copySelection: async text => { copies.push(text); return true; },
+});
+screen.setLayoutRoot(view);
+screen.flash = () => {};
+screen.altScreenActive = true;
+const draw = () => { screen.doRender(); return screen.getScreenLines().map(stripTerminalSequences); };
+const mouse = (button, x, y, release = false) => screen.handleViewportInput(`\x1b[<${button};${x + 1};${y + 1}${release ? "m" : "M"}`);
+const mark = (title, text) => {
+  const reply = new AssistantMessageComponent({ role: "assistant", content: [{ type: "text", text }] });
+  reply.setWorkResult(title);
+  transcript.addChild(reply);
+  screen.setResultTarget(reply);
+  return reply;
+};
+const long = Array.from({ length: 36 }, (_, i) => `Line ${i}`).join("\n\n");
+mark("Result", long);
+assert.match(draw().at(-1), /↑ Result start/);
+transcript.addChild(new Text("A newer message", 0, 0));
+screen.requestRender();
+assert.doesNotMatch(draw().join("\n"), /↑ Result start|↓ Latest/, "the live end must not advertise an older Result");
+mark("Result update", long);
+draw();
+view.scrollTo(12, { disableFollow: true });
+let visibleRows = draw();
+assert.match(visibleRows.at(-1), /↑ Result start/);
+mouse(0, visibleRows.at(-1).indexOf("↑ Result start"), visibleRows.length - 1);
+visibleRows = draw();
+assert.match(visibleRows[0], /╭─ Result /, "click targets the visible older Result, not the latest mark");
+assert.match(visibleRows.at(-1), /↓ Latest/, "the Result heading is now in view");
+mouse(0, visibleRows.at(-1).indexOf("↓ Latest"), visibleRows.length - 1);
+assert.match(draw().at(-1), /↑ Result start/, "ordinary jump-to-latest still works");
+display.rows = 180;
+assert.doesNotMatch(draw().join("\n"), /↑ Result start/, "recompute on resize when the Result fits");
+transcript.clear();
+screen.setResultTarget(undefined);
+display.rows = 18;
+mark("Result", "| Title | SQL file |\n|---|---|\n| Deadlines | dated-work.sql |\n| Coverage | sla-health.sql |");
+visibleRows = draw();
+const rowOf = value => visibleRows.findIndex(line => line.includes(value));
+const drag = (x, y, endX, endY) => {
+  mouse(0, x, y);
+  mouse(32, endX, endY);
+  draw();
+  mouse(0, endX, endY, true);
+};
+const sqlRow = rowOf("dated-work.sql"), sqlCol = visibleRows[sqlRow].indexOf("dated-work.sql");
+drag(sqlCol, sqlRow, sqlCol + 4, sqlRow);
+const highlighted = screen.getScreenLines()[sqlRow].match(/\x1b\[7m(.*?)\x1b\[27m/);
+assert.equal(stripTerminalSequences(highlighted?.[1] ?? ""), "dated", "highlight exactly the text sent to the clipboard");
+assert.equal(copies.at(-1), "dated", "release copies a substring, not the whole cell or its frame");
+drag(sqlCol + 2, rowOf("sla-health.sql"), sqlCol, sqlRow);
+assert.equal(copies.at(-1), "dated-work.sql\nsla-health.sql", "upward drag selects just the SQL file column");
+drag(visibleRows[sqlRow].indexOf("Deadlines"), sqlRow, sqlCol, rowOf("sla-health.sql"));
+assert.equal(copies.at(-1), "Deadlines\tdated-work.sql\nCoverage\tsla-health.sql", "diagonal drag copies TSV");
+console.log("fullscreen Result navigation and Markdown table mouse gestures passed");

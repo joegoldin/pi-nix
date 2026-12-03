@@ -126,6 +126,12 @@ for (const width of [28, 52, 120, 28]) {
   const header = 1;
   const body = plain.findIndex((line) => line.includes("漢字"));
   const point = (row, column) => ({ row, col: grid[column] + 2 });
+  const from = point(header, 0);
+  assert.equal(select(rows, { ...from, col: from.col + 1 }, { ...from, col: from.col + 2 }), "am");
+  assert.equal(select(rows, { ...from, col: from.col + 2 }, { ...from, col: from.col + 1 }), "am");
+  assert.equal(select(rows, point(body, 0), { ...point(body, 0), col: point(body, 0).col + 1 }), "漢",
+    "dragging over a wide grapheme never splits it or copies its neighbor");
+  assert.equal(select(rows, point(header, 0), point(header, 2)), "Name\tLong\tNum");
   assert.equal(select(rows, point(header, 0), point(body, 0)), "Name\n漢字");
   assert.equal(select(rows, point(header, 1), point(body, 1)), "Long\nwraps around at some arbitrary spaces │ and |");
   assert.equal(select(rows, point(body, 2), point(header, 0)), "Name\tLong\tNum\n漢字\twraps around at some arbitrary spaces │ and |\t12");
@@ -134,6 +140,16 @@ for (const width of [28, 52, 120, 28]) {
   assert.match(select(rows, point(header, 0), { row: rows.length - 1, col: width - 1 }), /prose$/,
     "selecting across a table and prose still uses the ordinary linear selection");
 }
+const wrappedCell = render(new Markdown("| SQL file | Other |\n|---|---|\n| abcdefghijklmnopqrstuvwxyz | NOT-COPIED |", 0, 0, theme), 21);
+const cellLines = wrappedCell.map(stripTerminalSequences);
+const firstRow = cellLines.findIndex(line => line.includes("abc"));
+const column = cellLines[firstRow].indexOf("abc");
+const continuation = cellLines[firstRow + 1].slice(column, column + 2);
+assert.match(continuation, /^[a-z]{2}$/);
+const partial = select(wrappedCell, { row: firstRow + 1, col: column + 1 }, { row: firstRow, col: column + 1 });
+const alphabet = "abcdefghijklmnopqrstuvwxyz";
+assert.equal(partial, alphabet.slice(1, alphabet.indexOf(continuation) + continuation.length),
+  "a backwards drag across a soft wrap stays in the cell and adds no spaces or neighbor text");
 assert(!table.render(28).some((line) => line.includes("pi:table")), "table metadata is fullscreen only");
 assert(!render(table, 9).some((line) => line.includes("pi:table")), "narrow raw-Markdown fallback is not a visual grid");
 console.log("selection copy regressions passed");

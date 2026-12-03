@@ -111,9 +111,10 @@ Replaces pi-btw; the independent conversation workflow was inspired by
 
 The interactive transcript frames the original reply as **Result**, **Interim result**
 or **Result update**, without changing its text. In fullscreen, `/result` jumps
-to the latest result on this branch. At the bottom, **↑ Result start**
-appears only when that result is taller than the viewport and its beginning is
-offscreen. Scrolling up restores the usual **Jump to latest message** button.
+to the latest result on this branch. **↑ Result start** jumps to the heading
+of the oversized Result you’re reading when that heading is above the viewport.
+It doesn’t point back to an old Result at the live end after newer messages.
+Elsewhere in scrollback the button is **Jump to latest message**.
 
 When only specific background checks remain, the agent can pass their `bg_run`
 IDs to `work_result_wait`. The panel above the editor tracks progress, job names,

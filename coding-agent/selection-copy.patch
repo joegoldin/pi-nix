@@ -442,13 +442,13 @@
  			lines.push(""); // Add spacing after table
 --- /dev/null
 +++ b/packages/tui/src/table-copy.ts
-@@ -0,0 +1,87 @@
-+import { createCopySource, getCopySpan, sliceByColumn, stripTerminalSequences, visibleWidth } from "./utils.ts";
+@@ -0,0 +1,110 @@
++import { createCopySource, getCopySpan, getGraphemeCellRange, sliceByColumn, stripTerminalSequences, visibleWidth } from "./utils.ts";
 +
 +const TABLE_MARKER = /\x1b_pi:table;([\d,;-]+)\x1b\\/;
 +type TablePoint = { row: number; col: number };
 +type Cell = { start: number; end: number };
-+type TableSelection = { rows: { index: number; logical: number }[]; cells: Cell[] };
++type TableSelection = { rows: { index: number; logical: number }[]; cells: Cell[]; partial?: Map<number, Cell> };
 +
 +/** Carry table geometry, not cell text, from the renderer to fullscreen selection. */
 +export function tableCopyMarker(widths: readonly number[]): (line: string, logical?: number) => string {
@@ -483,6 +483,25 @@
 +		const start = borders[col]! + 1;
 +		return left <= edge && right >= start - (col === 0 ? 1 : 0) ? [{ start, end: edge }] : [];
 +	});
++	// Within the same logical cell the gesture is text selection, even across a soft wrap.
++	// Touching a border retains whole-cell selection (including empty cells).
++	const cell = cells[0];
++	if (cell && cells.length === 1 && left >= cell.start && right < cell.end && first.logical >= 0 && first.logical === last.logical) {
++		const rows: TableSelection["rows"] = [], partial = new Map<number, Cell>();
++		for (let index = start.row; index <= end.row; index++) {
++			const line = lines[index]!;
++			const fragment = sliceByColumn(line, cell.start, cell.end - cell.start, true);
++			const span = getCopySpan(fragment);
++			const min = cell.start + (span?.start ?? 1);
++			const max = cell.start + (span?.end ?? visibleWidth(stripTerminalSequences(fragment).trimEnd()));
++			partial.set(index, {
++				start: index === start.row ? Math.max(min, getGraphemeCellRange(line, start.col)?.start ?? start.col) : min,
++				end: index === end.row ? Math.min(max, getGraphemeCellRange(line, end.col)?.end ?? end.col + 1) : max,
++			});
++			rows.push({ index, logical: first.logical });
++		}
++		return { cells, rows, partial };
++	}
 +	let from = start.row;
 +	let to = end.row;
 +	const sameLogical = (index: number, logical: number) => {
@@ -514,12 +533,16 @@
 +			for (const { index } of fragments) {
 +				const cell = sliceByColumn(lines[index]!, start, end - start, true);
 +				const span = getCopySpan(cell);
++				const range = selection.partial?.get(index);
++				if (range && range.end <= range.start) continue;
 +				if (span) {
 +					if (previous && previous.source === span.source && previous.row + 1 === span.row) text += previous.separator;
 +					else if (text) text += " ";
-+					text += stripTerminalSequences(sliceByColumn(cell, span.start, span.end - span.start, true));
++					text += stripTerminalSequences(range ? sliceByColumn(lines[index]!, range.start, range.end - range.start, true)
++						: sliceByColumn(cell, span.start, span.end - span.start, true));
 +				} else {
-+					const literal = stripTerminalSequences(cell).trim();
++					const literal = range ? stripTerminalSequences(sliceByColumn(lines[index]!, range.start, range.end - range.start, true))
++						: stripTerminalSequences(cell).trim();
 +					if (literal) text += text ? ` ${literal}` : literal;
 +				}
 +				previous = span;
@@ -600,7 +623,7 @@
  			minRow = Math.max(0, box.rect.y, box.clip.y);
  			maxRow = Math.min(screen.length - 1, box.rect.y + box.rect.height - 1, box.clip.y + box.clip.height - 1);
  			minColumn = Math.max(0, box.rect.x, box.clip.x);
-@@ -1660,23 +1666,30 @@
+@@ -1660,23 +1666,31 @@
  				},
  			};
  		}
@@ -624,8 +647,9 @@
 -			const selected = sliceByColumn(line, columns.start, columns.end - columns.start, true);
 -			const after = sliceByColumn(line, columns.end, Math.max(0, lineWidth - columns.end), true);
 -			return `${before}${this.applySelectionHighlight(selected)}${after}`;
++			const partial = table && table.partial?.get(row - rowOffset);
 +			const ranges = table
-+				? table.cells.map(({ start, end }) => ({ start: Math.max(minColumn, start + colOffset), end: Math.min(maxColumn, end + colOffset) }))
++				? (partial ? [partial] : table.cells).map(({ start, end }) => ({ start: Math.max(minColumn, start + colOffset), end: Math.min(maxColumn, end + colOffset) }))
 +				: [this.getSelectionColumns(line, row, screenSelection, minColumn, maxColumn)];
 +			let result = line;
 +			for (const { start, end } of ranges.reverse()) {
