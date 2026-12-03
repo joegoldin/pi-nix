@@ -44,3 +44,20 @@
 +    this.container.addChild(new Text(border + this.theme.body(inset + fitted + " ".repeat(padding) + inset) + border, 0, 0));
    }
  
+--- a/mcp-setup-panel.ts
++++ b/mcp-setup-panel.ts
+@@ -10,5 +10,4 @@
+ import { basename } from "node:path";
+ 
+-const MIN_PANEL_WIDTH = 24;
+ /** Blank columns between the frame border and the content on each side. */
+ const INSET = 2;
+@@ -229,5 +228,7 @@
+ 
+   render(width: number): string[] {
+-    const panelWidth = Math.max(MIN_PANEL_WIDTH, width);
++    // Without room for the borders, insets and one text cell, keep just the title.
++    if (width < 2 + 2 * INSET + 1) return width > 0 ? [truncateToWidth(this.theme.title("MCP setup"), width, "", true)] : [];
++    const panelWidth = width;
+     const innerWidth = panelWidth - 2;
+     const contentWidth = innerWidth - INSET * 2;

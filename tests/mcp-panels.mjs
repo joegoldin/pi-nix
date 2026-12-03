@@ -16,12 +16,16 @@ for (const name of ["dark", "light"]) {
   for (const panel of [createMcpPanel({mcpServers:{}}, null, new Map(), {}, tui, () => {}, {theme}),
     createMcpSetupPanel(discovery, {}, {mode:"empty", onboardingState:{}, theme}, tui, () => {})]) {
     try {
-      for (const width of [24,54,100]) {
+      for (const width of [22,24,54,100]) {
         const rows = panel.render(width);
         assert(rows.every(row => visibleWidth(row) === width));
         assert(stripTerminalSequences(rows[0]).includes("MCP"));
         assert(rows[0].includes(theme.panelFill("mdLink", true)) && rows[0].includes(theme.panelFill("mdLink", false)));
         assert(rows.some(row => stripTerminalSequences(row).startsWith("│") && row.includes(theme.panelFill("mdLink", false))));
+      }
+      if (stripTerminalSequences(panel.render(54)[0]).includes("MCP setup")) {
+        assert.deepEqual(panel.render(0), []);
+        for (const width of [1, 6, 7, 12]) assert(panel.render(width).every(row => visibleWidth(row) === width));
       }
     } finally { panel.dispose(); }
   }

@@ -461,7 +461,7 @@
 +}
 --- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
 +++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
-@@ -273,6 +273,29 @@
+@@ -273,6 +273,31 @@
  			this.resolvedColors = { terminal, colors: Object.freeze(colors as Record<ThemeToken, Color>) };
  		}
  		return this.resolvedColors.colors;
@@ -470,7 +470,9 @@
 +	/** Quiet body and rim on the terminal's own background, in its current color mode. */
 +	panelFill(role: ThemeColor, rim: boolean): string {
 +		const rgb = terminalColors.background;
-+		const base = rgb ? rgbColor(rgb.r, rgb.g, rgb.b) : GUESSED_DEFAULT_COLORS[this.appearance].background;
++		// An unseen pane may answer palette queries without reporting its background.
++		if (!rgb) return "\x1b[49m";
++		const base = rgbColor(rgb.r, rgb.g, rgb.b);
 +		return backgroundAnsi(mixColors(base, this.colors[role], rim ? 0.14 : 0.105, "srgb"), this.mode);
 +	}
 +
@@ -512,3 +514,61 @@
 +		lines.push("", ...wrapTextWithAnsi(this.theme.hint(parts.join(" · ")), Math.max(1, width)));
  	}
  }
+--- a/packages/tui/src/tui.ts
++++ b/packages/tui/src/tui.ts
+@@ -551,6 +551,7 @@
+ 	children: Component[];
+ 	terminal: Terminal;
+ 	onDebug?: () => void;
++	onTerminalFocus?: () => void;
+ 	readonly fullRedraws: number;
+ 	addChild(component: Component): void;
+ 	removeChild(component: Component): void;
+@@ -602,6 +603,7 @@
+ 
+ 	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
+ 	public onDebug?: () => void;
++	public onTerminalFocus?: () => void;
+ 	private suspendSignalHandler: (() => void) | undefined;
+ 	private readonly suspendSignalListener = (): void => this.suspendSignalHandler?.();
+ 	// From start() until stop(). Unlike `stopped`, false before the first start().
+--- a/packages/tui/src/tui-alt-screen.ts
++++ b/packages/tui/src/tui-alt-screen.ts
+@@ -758,7 +758,10 @@
+ 			this.lastClick = undefined;
+ 			return { consume: true };
+ 		}
+-		if (data === FOCUS_IN) return { consume: true };
++		if (data === FOCUS_IN) {
++			this.onTerminalFocus?.();
++			return { consume: true };
++		}
+ 
+ 		const wheelEvent = this.parseWheelEvent(data);
+ 		if (wheelEvent) {
+--- a/packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
++++ b/packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
+@@ -160,6 +160,7 @@
+ 		this.setAutoSync(false);
+ 		this.terminalColorSchemeUnsubscribe?.();
+ 		this.terminalColorSchemeUnsubscribe = undefined;
++		this.ui.onTerminalFocus = undefined;
+ 	}
+ 
+ 	getTerminalTheme(): TerminalTheme {
+@@ -229,6 +230,15 @@
+ 	}
+ 
+ 	private bindTerminalColorSchemeListener(): void {
++		// Give a pane opened in the background one new query when a client focuses it.
++		// Terminals that never report colors must not accumulate queries on every focus.
++		let retried = false;
++		this.ui.onTerminalFocus = () => {
++			if (!retried && this.terminalColors && !this.terminalColors.background) {
++				retried = true;
++				this.queryTerminalColors();
++			}
++		};
+ 		this.terminalColorSchemeUnsubscribe = this.ui.onTerminalColorSchemeChange((terminalTheme) =>
+ 			this.applyTerminalColorSchemeChange(terminalTheme),
+ 		);

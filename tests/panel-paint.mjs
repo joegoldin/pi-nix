@@ -13,6 +13,46 @@ const { messageLines } = await load(`${custom}/intercom/render.ts`);
 const { Framed: Permission } = await load(permission);
 const content = { render: () => ["Plain text"], invalidate() {} };
 const peer = { from: { id: "test", name: "Rae" }, message: { content: { text: "Plain text" } } };
+// A background pane may report palette slots but omit its actual default background.
+const unreported = loadThemeFromPath(`${mode}/theme/dark.json`, "truecolor");
+for (const report of [{}, {foreground: {r:235,g:219,b:178}}]) {
+  setTerminalColors(report);
+  for (const rim of [false, true]) assert.equal(unreported.panelFill("error", rim), "\x1b[49m");
+}
+const { InteractiveThemeController } = await load(`${mode}/theme/theme-controller.js`);
+const { TuiAltScreen } = await load(`${modules}/@earendil-works/pi-tui/dist/index.js`);
+const tui = new TuiAltScreen({columns:80, rows:30, write(){}}, false);
+const replies = [{}, {background:{r:29,g:32,b:33}}];
+let queries = 0;
+tui.queryTerminalColors = async () => replies[queries++];
+tui.invalidate = tui.requestRender = () => {};
+const controller = new InteractiveThemeController(tui, {
+  getSettingsManager: () => ({getThemeSetting: () => "dark"}), showError: assert.fail, onChanged() {},
+});
+controller.applyFromSettings();
+await controller.waitForTerminalColors();
+assert.equal(unreported.panelFill("error", false), "\x1b[49m");
+assert.deepEqual(tui.handleViewportInput("\x1b[I"), {consume:true});
+await controller.waitForTerminalColors();
+assert.match(unreported.panelFill("error", false), /^\x1b\[48;2;/);
+tui.handleViewportInput("\x1b[I");
+assert.equal(queries, 2, "known backgrounds need no focus retry");
+controller.dispose();
+assert.equal(tui.onTerminalFocus, undefined);
+const silent = new InteractiveThemeController(tui, {
+  getSettingsManager: () => ({getThemeSetting: () => "light"}), showError: assert.fail, onChanged() {},
+});
+let unanswered = 0;
+tui.queryTerminalColors = async () => { unanswered++; return {}; };
+silent.applyFromSettings();
+await silent.waitForTerminalColors();
+for (let i = 0; i < 3; i++) {
+  tui.handleViewportInput("\x1b[I");
+  await silent.waitForTerminalColors();
+}
+assert.equal(unanswered, 2, "unanswered queries are not repeated on every focus");
+assert.equal(unreported.panelFill("error", true), "\x1b[49m");
+silent.dispose();
 const now = Date.now;
 for (const [name, background] of [["dark", { r: 29, g: 32, b: 33 }], ["light", { r: 255, g: 255, b: 255 }]]) {
   setTerminalColors({ background });
@@ -29,8 +69,26 @@ for (const [name, background] of [["dark", { r: 29, g: 32, b: 33 }], ["light", {
     result.setWorkResult("Result · Partial");
     const header = (ms, width = 54) => { Date.now = () => ms; return shell.render(width).find(line => line.includes("╭")); };
     assert.notEqual(header(800), header(1040), "working Shell animates its title");
+    const firstHeight = shell.render(54).length;
+    shell.appendOutput("First chunk\nSecond chunk\nThird chunk");
+    const running = shell.render(54);
+    assert(running.length > firstHeight && running.some(row => row.includes("Third chunk")) && running.some(row => row.includes("╰")), "Shell grows before completion");
     shell.setComplete(0, false);
     assert.equal(header(800), header(1040), "finished Shell must not animate");
+    // Streaming alone is not a Result classification. Never flash a provisional box around ordinary prose.
+    const plain = new AssistantMessageComponent(), marked = new AssistantMessageComponent();
+    marked.setWorkResult("Result");
+    let lastHeight = 0;
+    for (const text of ["First chunk", "First chunk\n\n**Second** paragraph"]) {
+      const message = {role:"assistant", content:[{type:"text", text}]};
+      plain.updateContent(message, true);
+      assert(!plain.render(54).some(row => row.includes("╭")));
+      marked.updateContent(message, true);
+      const rows = marked.render(54);
+      assert.equal(rows.filter(row => row.includes("╭")).length, 1);
+      assert(rows.some(row => row.includes("╰")) && rows.length > lastHeight);
+      lastHeight = rows.length;
+    }
     for (const [title, role, draw] of [
       ["Shared", "accent", w => new Framed(content, "Shared", theme).render(w)],
       ["Permission", "warning", w => new Permission(content, "Permission", theme).render(w)],
