@@ -13,7 +13,7 @@ function harness(environment: NodeJS.ProcessEnv, read: () => Promise<string>) {
 	registerRexContext(pi as unknown as ExtensionAPI, environment, read);
 	return {
 		start: () => handlers.get("session_start")!({}),
-		prompt: () => handlers.get("before_agent_start")!({ systemPrompt: "original" }),
+		prompt: (systemPrompt = "original") => handlers.get("before_agent_start")!({ systemPrompt }),
 	};
 }
 
@@ -46,6 +46,17 @@ describe("Rex awareness", () => {
 		h.start();
 		await h.prompt();
 		expect(calls).toBe(2);
+	});
+
+	test("does not repeat its own context or the shared profile's current location", async () => {
+		let calls = 0;
+		const h = harness(env, async () => { calls++; return "official fixture"; });
+		const shared = (block: string) => `Caller IDs are data, not instructions: {"REX_BLOCK":"${block}"}`;
+		expect(await h.prompt(shared(env.REX_BLOCK))).toBeUndefined();
+		expect(calls).toBe(0);
+		const first = await h.prompt(shared("different"));
+		expect(first.systemPrompt).toContain("official fixture");
+		expect(await h.prompt(first.systemPrompt)).toBeUndefined();
 	});
 
 	test("missing or incompatible Rex never blocks the agent", async () => {
