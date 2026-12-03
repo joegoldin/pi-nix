@@ -158,7 +158,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 			const invalid = jobIds.filter(id => !jobMap.has(id));
 			if (invalid.length) return reply(`Not jobs from this request: ${invalid.join(", ")}. Use exact bg_run IDs from this request.`);
 			work.selected = new Set(jobIds);
-			work.progress = progress ? oneLine(progress).slice(0, 240) : undefined;
+			work.progress = progress ? oneLine(progress) : undefined;
 			const jobs = selected(work);
 			const running = pending(jobs);
 			const ready = outcomes(jobs);
@@ -194,7 +194,14 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 		}
 	});
 	pi.on("message_start", (event, ctx) => {
-		if (event.message.role !== "user" || ctx.mode !== "tui" || goalActive()) return;
+		if (ctx.mode !== "tui" || goalActive()) return;
+		if (event.message.role === "custom" && event.message.customType === "background-task-notification" && work?.candidate && !work.checkpoint) {
+			// Native follow-ups can run before agent_settled. Their receipt replies
+			// must not replace the already completed answer to the user.
+			participating = false;
+			return;
+		}
+		if (event.message.role !== "user") return;
 		// Queued user guidance takes over only when delivered, not when typed.
 		if (!firstUserMessage) startUserWork();
 		firstUserMessage = false;
@@ -216,7 +223,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 			return reset();
 		}
 		if (dispatch()) { summaryStart = false; return; }
-		if (!participating) return;
+		if (!participating && !work.candidate) return;
 		if (work.checkpoint && !work.interimSent && (pending(selected(work)).length || work.interim)) {
 			summaryStart = false;
 			refresh();
@@ -267,15 +274,20 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 			repaint = () => tui.requestRender();
 			return workResultWidget(theme, () => {
 				const current = work;
-				if (!current?.checkpoint) return undefined;
+				if (!current || (!current.checkpoint && current.lateReview !== "running")) return undefined;
 				const running = pending(selected(current));
-				const reviewing = busy || !running.length;
-				const title = prompting ? "Waiting for you" : current.interim ? "Preparing interim result" : reviewing ? "Reassessing the result" : "Finishing up";
+				const reviewing = !running.length || (busy && current.delivered.size > 0);
+				const [title, note] = prompting ? ["Waiting for you", "Pi needs your input before it can finish the report."]
+					: current.lateReview === "running" ? ["Reviewing the interim result", "The remaining checks finished. Pi will post an update only if they change the findings or verification."]
+					: current.interim ? ["Preparing interim result", "Pi will report what is verified so far and name what is still unverified. The remaining checks keep running."]
+					: reviewing ? ["Reassessing the result", "Pi is checking what these outcomes mean for the report and whether more verification is needed."]
+					: ["Finishing up", undefined];
 				const allJobs = [...current.jobs.values()];
 				const relevantOutcomes = outcomes(allJobs).filter(job => current.selected.has(job.id) || current.delivered.has(job.id));
 				return {
 					title,
 					jobs: [...running, ...relevantOutcomes, ...pending(allJobs).filter(job => !current.selected.has(job.id))],
+					note,
 					progress: current.interim ? undefined : current.progress,
 					canPublish: Boolean(running.length && !current.interim && !prompting),
 				};

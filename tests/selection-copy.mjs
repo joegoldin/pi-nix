@@ -71,6 +71,19 @@ const paragraph = "real   spaces in a long paragraph must survive the display wr
 assert.equal(select(render(new Markdown(paragraph, 2, 0, theme))), paragraph);
 assert.equal(select(render(new Markdown(`- ${paragraph}`, 2, 0, theme))), `- ${paragraph}`,
   "a genuine list bullet remains, but continuation indentation does not");
+const report = "**Built locally.** [Details](https://example.test/docs)\n\n```text\n    MACHINE → BROWSER\n    second row\n```";
+const panel = new Markdown(report, 2, 0, { ...theme, codePanel: value => value });
+for (const width of [20, 24, 80]) {
+  const rows = render(panel, width);
+  assert.equal(select(rows, { row: 0, col: 2 }, { row: rows.length - 1, col: width }), report,
+    "a full report copies inline Markdown and the original code fence, not the language badge");
+  const last = rows.findIndex(line => stripTerminalSequences(line).includes("second row"));
+  assert.ok(last > 0);
+  assert.equal(select(rows, { row: 0, col: 2 }, { row: last, col: 13 }),
+    "**Built locally.** [Details](https://example.test/docs)\n\n```text\n    MACHINE → BROWSER\n    second\n```",
+    "a selection ending inside a code panel keeps only selected code and is still fenced");
+}
+assert.ok(!panel.render(24).some(line => line.includes("pi:md-")), "Markdown metadata is fullscreen only");
 const text = new Text(url, 2, 0);
 for (const width of [12, 24, 60, 120, 24]) {
   const lines = render(text, width);

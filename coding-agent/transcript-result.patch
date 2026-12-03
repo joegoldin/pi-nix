@@ -292,3 +292,161 @@
  				// Append in a loop: spreading hundreds of thousands of wrapped lines exceeds V8's argument limit.
  				for (const line of contentLines) lines.push(line);
  			}
+--- a/packages/tui/src/components/markdown.ts
++++ b/packages/tui/src/components/markdown.ts
+@@ -1,11 +1,13 @@
+ import { Marked, type Token, Tokenizer, type TokenizerExtension, type Tokens, type TokensList } from "marked";
+ import markedCjkFriendly from "marked-cjk-friendly";
+ import { renderLatex } from "../latex.ts";
++import { markMarkdownBlock, markMarkdownCodeRow } from "../markdown-copy.ts";
+ import { tableCopyMarker } from "../table-copy.ts";
+ import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
+ import type { Component } from "../tui.ts";
+ import {
+ 	applyBackgroundToLine,
++	createCopySource,
+ 	cjkPunctuationRegex,
+ 	flattenLines,
+ 	isCopyTrackingEnabled,
+@@ -442,9 +444,10 @@
+ 				this.renderBlock(block, token, nextTokenType, width, contentWidth);
+ 			}
+ 			if (reuseBlocks) blocks.set(token.raw, block);
+-			for (const line of block.lines) {
+-				contentLines.push(line);
+-			}
++			const lines = isCopyTrackingEnabled() && token.type !== "space" && token.type !== "table"
++				? markMarkdownBlock(block.lines, token.raw)
++				: block.lines;
++			contentLines.push(...lines);
+ 		}
+ 
+ 		// Add top/bottom padding (empty lines)
+@@ -686,7 +689,18 @@
+ 				if (this.theme.codePanel) {
+ 					const paint = this.theme.codePanel;
+ 					const panel = lines.splice(start);
+-					for (const line of panel) for (const part of wrapTextWithAnsi(line, Math.max(1,width))) lines.push(applyBackgroundToLine(part,width,paint));
++					const source = createCopySource();
++					const ticks = source === undefined ? [] : (token as Tokens.Code).text.match(/`+/g) ?? [];
++					const longestTickRun = ticks.reduce((max, run) => Math.max(max, run.length), 0);
++					const fence = "`".repeat(Math.max(3, longestTickRun + 1));
++					for (const [index, line] of panel.entries()) {
++						const parts = wrapTextWithAnsi(line, Math.max(1, width), true);
++						for (const [row, part] of parts.entries()) {
++							const painted = applyBackgroundToLine(part, width, paint);
++							const gutter = row === 0 ? visibleWidth(indent) : 0;
++							lines.push(markMarkdownCodeRow(painted, source, index === 0, token.lang ?? "", fence, gutter));
++						}
++					}
+ 				} else lines.push(this.theme.codeBlockBorder("```"));
+ 				if (nextTokenType && nextTokenType !== "space") {
+ 					lines.push(""); // Add spacing after code blocks (unless space token follows)
+--- a/packages/tui/src/tui-alt-screen.ts
++++ b/packages/tui/src/tui-alt-screen.ts
+@@ -48,6 +48,7 @@
+ 	VIEWPORT_TUI,
+ 	type ViewportTUI,
+ } from "./tui.ts";
++import { getMarkdownBlock, getMarkdownCodeRow } from "./markdown-copy.ts";
+ import { copyTableSelection, getTableSelection } from "./table-copy.ts";
+ import {
+ 	getCopySpan,
+@@ -1586,11 +1587,48 @@
+ 		let text = "";
+ 		let copiedRow = false;
+ 		let previous: ReturnType<typeof getCopySpan>;
++		let code: ReturnType<typeof getMarkdownCodeRow>;
++		const closeCode = () => {
++			if (!code) return;
++			text += "\n" + code.fence;
++			code = undefined;
++			previous = undefined;
++		};
+ 		for (let row = selection.start.row; row <= selection.end.row; row++) {
+ 			const line = sourceLines[row] ?? "";
++			const block = getMarkdownBlock(line);
++			if (block && row + block.rows - 1 <= selection.end.row) {
++				const lastRow = row + block.rows - 1;
++				const last = sourceLines[lastRow] ?? "";
++				const firstPlain = stripTerminalSequences(line);
++				const lastPlain = stripTerminalSequences(last);
++				const firstColumn = visibleWidth(firstPlain.match(/^\s*/)?.[0] ?? "");
++				const lastColumn = visibleWidth(lastPlain.trimEnd());
++				if (this.getSelectionColumns(line, row, selection).start <= firstColumn &&
++					this.getSelectionColumns(last, lastRow, selection).end >= lastColumn) {
++					closeCode();
++					if (copiedRow) text += "\n";
++					text += block.source;
++					copiedRow = true;
++					previous = undefined;
++					row = lastRow;
++					continue;
++				}
++			}
++			const codeRow = getMarkdownCodeRow(line);
++			if (code?.id !== codeRow?.id) closeCode();
++			if (codeRow?.header) continue;
+ 			const span = getCopySpan(line);
+ 			if (span?.skip) continue;
+-			const columns = this.getSelectionColumns(line, row, selection, span?.start, span?.end);
++			const min = span && codeRow ? Math.min(span.end, span.start + codeRow.gutter) : span?.start;
++			const columns = this.getSelectionColumns(line, row, selection, min, span?.end);
++			if (codeRow && !code) {
++				if (copiedRow) text += "\n";
++				text += codeRow.fence + codeRow.info;
++				code = codeRow;
++				copiedRow = true;
++				previous = undefined;
++			}
+ 			const fragment = stripTerminalSequences(
+ 				sliceByColumn(line, columns.start, Math.max(0, columns.end - columns.start), true),
+ 			);
+@@ -1602,6 +1640,7 @@
+ 			previous = span;
+ 			copiedRow = true;
+ 		}
++		closeCode();
+ 		return text.length === 0 ? undefined : text;
+ 	}
+ 
+--- /dev/null
++++ b/packages/tui/src/markdown-copy.ts
+@@ -0,0 +1,37 @@
++import { isCopyTrackingEnabled, stripTerminalSequences } from "./utils.ts";
++
++// Copy metadata is measured separately from layout so the rendered document and
++// selection highlight never have to show Markdown punctuation.
++export function markMarkdownBlock(lines: string[], source: string): string[] {
++	const rows = lines.findLastIndex(line => stripTerminalSequences(line).trimEnd() !== "") + 1;
++	if (!rows || !source) return lines;
++	const marked = [...lines];
++	marked[0] += `\x1b_pi:md-block;${JSON.stringify([rows, source.replace(/\n+$/, "")])}\x1b\\`;
++	return marked;
++}
++
++function metadata(line: string, marker: RegExp): unknown {
++	const match = marker.exec(line);
++	if (!match) return;
++	try { return JSON.parse(match[1]!); } catch { return undefined; }
++}
++
++export function getMarkdownBlock(line: string): { rows: number; source: string } | undefined {
++	const data = metadata(line, /\x1b_pi:md-block;([^\x1b]*)\x1b\\/);
++	if (Array.isArray(data) && Number.isSafeInteger(data[0]) && data[0] > 0 && typeof data[1] === "string") {
++		return { rows: data[0], source: data[1] };
++	}
++}
++
++export function markMarkdownCodeRow(line: string, id: number | undefined, header: boolean, info: string, fence: string, gutter: number): string {
++	if (id === undefined || !isCopyTrackingEnabled()) return line;
++	return `${line}\x1b_pi:md-code;${JSON.stringify([id, header, info, fence, gutter])}\x1b\\`;
++}
++
++export function getMarkdownCodeRow(line: string): { id: number; header: boolean; info: string; fence: string; gutter: number } | undefined {
++	const data = metadata(line, /\x1b_pi:md-code;([^\x1b]*)\x1b\\/);
++	if (Array.isArray(data) && Number.isSafeInteger(data[0]) && typeof data[1] === "boolean" && typeof data[2] === "string" &&
++		typeof data[3] === "string" && /^`{3,}$/.test(data[3]) && Number.isSafeInteger(data[4]) && data[4] >= 0) {
++		return { id: data[0], header: data[1], info: data[2], fence: data[3], gutter: data[4] };
++	}
++}

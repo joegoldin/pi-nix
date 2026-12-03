@@ -90,7 +90,7 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 		h.start("custom");
 		h.jobs.started(task("rerun"));
 		await h.wait(["broad", "other", "rerun"], "Checking whether the failure was pre-existing");
-		expect(h.rows().join(" ")).toMatch(/Reassessing.*rerun check.*failed.*broad check.*pre-existing/);
+		expect(h.rows().join(" ")).toMatch(/Reassessing.*rerun check.*failed.*broad check.*what these outcomes mean.*pre-existing/);
 		h.finish();
 		h.jobs.finished(task("other", "completed"));
 		h.jobs.finished(task("rerun", "completed"));
@@ -109,6 +109,22 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 		await h.command("result");
 		expect(h.jumps).toEqual(["full"]);
 		expect(h.jobs.finished(task("watcher", "completed"))).toBe(false);
+	} finally { h.shutdown(); }
+});
+
+test("the in-progress result wraps the whole status without clipping or a scroll action", async () => {
+	const h = harness();
+	try {
+		h.start();
+		h.jobs.started(task("check"));
+		const progress = "Validating the rendered frame against the baseline. ".repeat(6) + "The last line stays visible.";
+		await h.wait(["check"], progress);
+		for (const width of [54, 110]) {
+			const rows = h.rows(width);
+			expect(rows.every(row => visibleWidth(row) === width)).toBe(true);
+			expect(rows.slice(2, -2).map(row => row.slice(2, -2).trim()).join(" ")).toBe(progress);
+			expect(rows.at(-2)).toContain("Alt+R · Show result now");
+		}
 	} finally { h.shutdown(); }
 });
 
@@ -145,6 +161,7 @@ for (const cause of ["hotkey", "deadline"] as const) {
 			expect(h.sent[0].message.content).toContain("Publish a full interim report now");
 			expect(h.sent[0].message.content).toContain("slow check (slow)");
 			h.start("custom");
+			expect(h.rows().join(" ")).toMatch(/Preparing interim result.*verified so far.*checks keep running/);
 			expect(await h.wait(["slow"])).toContain("The wait was released");
 			h.answer("interim", "The wider check is not verified yet.");
 			h.finish();
@@ -155,6 +172,7 @@ for (const cause of ["hotkey", "deadline"] as const) {
 			expect(h.sent).toHaveLength(3);
 			expect(h.sent[2].message.content).toContain("Only if they materially change");
 			h.start("custom");
+			expect(h.rows().join(" ")).toMatch(/Reviewing the interim result.*post an update only if/);
 			if (cause === "hotkey") h.answer("update", "The wider check failed; this changes the verification result.");
 			h.finish();
 			if (cause === "hotkey") {
@@ -222,6 +240,22 @@ test("delivered queued input replaces the old checkpoint and can mark its own re
 		expect(h.jobs.finished(task("first-request", "failed"))).toBe(true);
 		await flush();
 		expect(h.sent).toHaveLength(1);
+	} finally { h.shutdown(); }
+});
+
+test("queued background receipts do not replace the full Result with a clarification", async () => {
+	const h = harness();
+	try {
+		h.start();
+		h.answer("full", "Full report with the changes, verification, and limitations.");
+		for (const id of ["pass", "failed"]) {
+			h.emit("message_start", { message: { role: "custom", customType: "background-task-notification" } });
+			h.answer(id, "Clarification about this one task.");
+		}
+		h.finish();
+		expect(h.sent.map(({ message }) => message.details)).toEqual([{ entryId: "full", kind: "final" }]);
+		await h.command("result");
+		expect(h.jumps).toEqual(["full"]);
 	} finally { h.shutdown(); }
 });
 
