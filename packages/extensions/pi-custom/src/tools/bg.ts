@@ -284,7 +284,8 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 			"When using bg_run, always set name to a concise 2-6 word human-readable label for the footer task dock; do not use the raw command as the name unless it is already short and meaningful.",
 			"bg_run returns immediately. With notifyOnCompletion:true and triggerOnCompletion:true (both defaults), completed, failed, or killed terminal state is delivered as <background-task-notification> and automatically starts a follow-up agent turn.",
 			"In interactive work outside /goal, set triggerOnCompletion:false for checks you intend to hand to work_result_wait, and for jobs that don't need a follow-up. This keeps the receipt without starting a separate model turn even if the job finishes before you hand it off.",
-			"After a default bg_run launch, continue only independent useful work that does not merely wait for the task; otherwise briefly acknowledge it if useful, then end the current turn. Do not call sleep, bg_status, or bg_logs merely to wait; the terminal notification will wake you.",
+			"Outside /goal, if a running job could change your current interactive Result, finish independent work, then hand off its ID with work_result_wait before writing a final reply, even if the job was launched with default notifications. A draft that says a required check is still running is a cue to checkpoint, not publish.",
+			"For detached or unrelated jobs, leave them out of the Result checkpoint. Do not call sleep, bg_status, or bg_logs merely to wait; use the notification or the appropriate wait tool.",
 			"Treat <background-task-notification> as durable terminal truth. Do not call bg_status to reconfirm it; call bg_logs only when the task output is needed.",
 			"Use bg_status/bg_logs only when the user explicitly requests an update, automatic notification or wake-up was deliberately disabled, there is concrete evidence the task is hung, or a terminal notification arrived and output details are needed.",
 			"Do not disable notifications unless intentionally opting out of the completion receipt.",
@@ -332,7 +333,8 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 				notify,
 				trigger,
 			});
-			return { content: [{ type: "text" as const, text: formatStarted(snapshot(t), notify, trigger) }], details: { task: snapshot(t) } };
+			const canCheckpoint = ctx.mode === "tui" && workResult !== undefined;
+			return { content: [{ type: "text" as const, text: formatStarted(snapshot(t), notify, trigger, canCheckpoint) }], details: { task: snapshot(t) } };
 		},
 	});
 

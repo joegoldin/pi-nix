@@ -65,7 +65,17 @@ describe("bg_run's reply", () => {
 			"PID: 4242",
 			"Output: .pi/tasks/s-1/b1a2b3c4.output",
 		]);
-		expect(text).toContain("do not poll or sleep merely to wait");
+		expect(text).toContain("without polling or sleeping");
+		expect(text).not.toContain("work_result_wait");
+	});
+
+	it("hands off Result-gating jobs before a final reply even with default notifications", () => {
+		for (const trigger of [true, false]) {
+			const text = formatStarted(task({ status: "running" }), true, trigger, true);
+			expect(text).toContain("If this job can change the current Result outside /goal");
+			expect(text).toContain("call work_result_wait with its ID before sending a final reply");
+		}
+		expect(completionGuidance(false, false, true)).not.toContain("work_result_wait");
 	});
 
 	it("explains each opt-out", () => {

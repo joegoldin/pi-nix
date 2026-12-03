@@ -53,19 +53,24 @@ export function formatSnapshotList(tasks: TaskSnapshot[], now = Date.now()): str
 }
 
 /** What bg_run tells the model about how it will hear the task finished. */
-export function completionGuidance(notify: boolean, trigger: boolean): string {
+export function completionGuidance(notify: boolean, trigger: boolean, canCheckpoint = false): string {
+	const checkpoint = "If this job can change the current Result outside /goal, finish independent work, then call work_result_wait with its ID before sending a final reply.";
 	if (notify && trigger) {
 		return [
 			"Terminal notification: enabled.",
 			"Automatic follow-up turn: enabled.",
-			"Next action: do not poll or sleep merely to wait; continue only independent useful work, otherwise end this turn and wait for <background-task-notification>.",
+			canCheckpoint
+				? `Next action: ${checkpoint} Otherwise rely on the terminal notification without polling or sleeping.`
+				: "Next action: continue independent work; rely on the terminal notification without polling or sleeping.",
 		].join("\n");
 	}
 	if (notify) {
 		return [
 			"Terminal notification: enabled.",
 			"Automatic follow-up turn: disabled. The terminal notification will be delivered, but it will not start an agent turn.",
-			"Next action: automatic wake-up was explicitly disabled; use bg_status/bg_logs only when deliberate monitoring is required, without tight polling.",
+			canCheckpoint
+				? `Next action: ${checkpoint} Otherwise monitor deliberately, without tight polling.`
+				: "Next action: automatic wake-up was explicitly disabled; use bg_status/bg_logs only when deliberate monitoring is required, without tight polling.",
 		].join("\n");
 	}
 	return [
@@ -77,13 +82,13 @@ export function completionGuidance(notify: boolean, trigger: boolean): string {
 	].join("\n");
 }
 
-export function formatStarted(t: TaskSnapshot, notify: boolean, trigger: boolean): string {
+export function formatStarted(t: TaskSnapshot, notify: boolean, trigger: boolean, canCheckpoint = false): string {
 	return [
 		`Started background task ${t.name} (${t.id})`,
 		"Status: running",
 		`PID: ${t.pid ?? "unknown"}`,
 		`Output: ${t.outputPath}`,
-		completionGuidance(notify, trigger),
+		completionGuidance(notify, trigger, canCheckpoint),
 	].join("\n");
 }
 
