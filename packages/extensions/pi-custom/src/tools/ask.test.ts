@@ -100,3 +100,32 @@ test("native questionnaire status blocks for user input and clears on cancellati
 		expect(statuses.length).toBe(2);
 	}
 });
+
+test("TUI membership, focus and editable notes remain distinct through submission", async () => {
+	let tool: any;
+	registerAsk({ on() {}, registerTool(value: unknown) { tool = value; }, appendEntry() {}, events: { emit() {} } } as never);
+	const fg = (_: string, s: string) => s;
+	const custom = async (factory: Function) => {
+		let closed = false;
+		const view = factory({ requestRender() {} }, { fg, bold: (s: string) => s }, {}, () => { closed = true; });
+		const body = () => view.render(70).join("\n");
+		expect(body()).toContain("0 selected");
+		view.handleInput(" ");
+		view.handleInput("\x1b[B");
+		expect(body()).toContain("☑ 1. Approve");
+		expect(body()).toContain("› ☐ 2. No");
+		expect(body()).toContain("1 selected");
+		view.handleInput("n");
+		expect(body()).toContain("Enter Save note");
+		for (const ch of "local only") view.handleInput(ch);
+		view.handleInput("\r");
+		expect(body()).toContain("notes: local only");
+		view.handleInput("\x1b[B"); // Custom text is a row, not a preselected answer.
+		expect(body()).toContain("Enter Use text");
+		view.handleInput("\x1b[B");
+		view.handleInput("\r"); // Next, on the only question.
+		expect(closed).toBe(true);
+	};
+	const result = await tool.execute("q", { questions: [{ ...questions[0], multiSelect: true }] }, undefined, undefined, { hasUI: true, mode: "tui", ui: { custom } });
+	expect(result.details.answers[0]).toMatchObject({ selected: ["Approve"], notes: "local only" });
+});

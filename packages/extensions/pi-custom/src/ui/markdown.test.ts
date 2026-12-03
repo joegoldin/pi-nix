@@ -31,6 +31,12 @@ describe("bare URLs", () => {
 		expect(linkUrls("at https://pi.dev.")).toBe("at [https://pi.dev](https://pi.dev).");
 	});
 
+	it("keeps sentence punctuation outside web and home links without trimming literal destinations", () => {
+		expect(linkUrls("https://google.com. ~/dotfiles.")).toBe("[https://google.com](https://google.com). [~/dotfiles](~/dotfiles).");
+		expect(linkUrls("(~/src/A#B.ts)." )).toBe("([~/src/A#B.ts](~/src/A%23B.ts)).");
+		for (const explicit of ["[literal](~/ends-in-a-dot.)", "[URI](https://example.com/path.)", "`~/dotfiles.`"]) expect(linkUrls(explicit)).toBe(explicit);
+	});
+
 	it("keep balanced parentheses and lose an unbalanced closing one", () => {
 		expect(trimUrl("https://en.wikipedia.org/wiki/Foo_(bar)")).toBe("https://en.wikipedia.org/wiki/Foo_(bar)");
 		expect(linkUrls("(see https://pi.dev)")).toBe("(see [https://pi.dev](https://pi.dev))");

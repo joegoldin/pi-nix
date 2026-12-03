@@ -73,7 +73,7 @@ export function renderCallouts(markdown: string): string {
 
 // Stops at whitespace, angle brackets and quotes; trailing punctuation is
 // trimmed afterwards, because "see https://x.dev." means the URL, not the dot.
-const URL = /(?<![<\w[])(?:https?:\/\/|file:\/\/\/)[^\s<>"'`]+/g;
+const URL = /(?<![<\w[])(?:https?:\/\/|file:\/\/\/|~\/)[^\s<>"'`]+/g;
 const TRAILING = /[.,;:!?'"]+$/;
 
 /** Drop trailing punctuation, and closing brackets the URL did not open. */
@@ -104,7 +104,9 @@ export function linkUrls(markdown: string): string {
 								// Already the target of a link: [text](url) leaves "](" before it.
 								if (whole.slice(Math.max(0, offset - 2), offset) === "](") return raw;
 								const url = trimUrl(raw);
-								return url ? `[${url}](${url})${raw.slice(url.length)}` : raw;
+								// Unlike a URI, a bare home path names literal filesystem characters.
+								const target = url.startsWith("~/") ? url.split("/").map(encodeURIComponent).join("/") : url;
+								return url ? `[${url}](${target})${raw.slice(url.length)}` : raw;
 							}),
 				)
 				.join("`"),

@@ -1,7 +1,8 @@
 import { generateUnifiedPatch, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isKeyRelease, matchesKey, sliceByColumn } from "@earendil-works/pi-tui";
+import { isKeyRelease, matchesKey, sliceByColumn, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { UiTheme } from "./card.ts";
 import { changeKey, readChanges, type Change, type ChangesSnapshot } from "./changes-repo.ts";
+import { fileLink } from "./file-link.ts";
 import { Framed } from "./frame.ts";
 
 const terminalText = (text: string) => text.replaceAll("\t", "    ").replace(/\p{Cc}/gu, "�");
@@ -64,7 +65,7 @@ export class ChangesView {
 			const top = Math.max(0, Math.min(this.file - Math.floor(limit / 2), entries.length - limit));
 			for (const [i, entry] of entries.slice(top, top + limit).entries()) {
 				const mark = this.reviewed.has(changeKey(entry)) ? "✓" : "·";
-				lines.push(highlight(`${mark} ${entry.status}  ${terminalText(entry.path)}`, top + i === this.file));
+				lines.push(highlight(`${mark} ${entry.status}  ${entry.after ? fileLink(terminalText(entry.path), entry.path, this.snapshot.root) : terminalText(entry.path)}`, top + i === this.file));
 			}
 			if (!entries.length) lines.push("No working-copy changes.");
 		} else {
@@ -84,10 +85,10 @@ export class ChangesView {
 		}
 		if (this.pending) lines.push(this.theme.fg("dim", "Reading…"));
 		else if (this.error) lines.push(this.theme.fg("warning", terminalText(this.error)));
-		let keys = "↑↓ PgUp/PgDn · Enter patch · Space review · r refresh · Esc close";
-		if (this.mode === "patch") keys = "↑↓ scroll · n/p hunk · ←→ pan · o open line · Space review · Esc files";
-		if (this.mode === "source") keys = "↑↓ PgUp/PgDn · ←→ pan · Esc patch";
-		return [...lines, this.theme.fg("dim", keys)];
+		let keys = "Enter Review diff · ↑↓ Select file · PgUp/PgDn Page · Space Mark reviewed · r Refresh · Esc Close";
+		if (this.mode === "patch") keys = "o Open line · ↑↓ Scroll · n/p Jump hunk · ←→ Pan · Space Mark reviewed · Esc Files";
+		if (this.mode === "source") keys = "↑↓ Scroll · PgUp/PgDn Page · ←→ Pan · Esc Diff";
+		return [...lines, ...wrapTextWithAnsi(this.theme.fg("dim", keys), Math.max(1, width))];
 	}
 
 	handleInput(data: string): void {

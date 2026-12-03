@@ -5,16 +5,19 @@ PAGES = [('Work',
     'ok',
     'result',
     False,
-    'ok|✓ Passed the requested checks\n'
-    'Result navigation and Markdown copy both passed.\n\nVerification\n  Main screen   28 tests passed\n  Fullscreen    36 tests passed\n\nThe copied text preserves line breaks and code fences at both tested widths. No changes were deployed.\n'
+    'Result navigation and Markdown copy passed in both terminal modes.\n'
+    '\n'
+    'Verification\n'
+    '  Main screen   28 tests passed\n'
+    '  Fullscreen    36 tests passed\n'
+    '\n'
+    'Copied text kept its line breaks and code fences at both tested widths. No changes were deployed.\n'
     'muted|/result  Jump to start'),
    ('Result · Failed',
     'bad',
     'result',
     False,
-    'bad|✕ Could not verify the change\n'
-    'The requested check failed. Nothing was published.\n'
-    'muted|/result  Jump to start'),
+    'The requested check failed. Nothing was published.\nmuted|/result  Jump to start'),
    ('Result · Partial',
     'warn',
     'result',
@@ -23,8 +26,8 @@ PAGES = [('Work',
    ('Interim result · Checking CI…',
     'accent',
     'result',
-    True,
-    'Local snapshots passed. The full suite is still running.\nmuted|Pending: Linux integration'),
+    False,
+    'Local snapshots passed.\naccent|Still running: Linux integration'),
    ('Result update · Succeeded',
     'ok',
     'result',
@@ -35,9 +38,11 @@ PAGES = [('Work',
     'box',
     True,
     'Checking the narrow layout.\n'
-    'accent|↻ Running   UI snapshots · 14s\n'
-    'ok|✓ Passed    Markdown copy\n'
-    'key|Alt+R  Show result now'),
+    'accent|UI snapshots · ↻ Running · 14s\n'
+    'ok|Markdown copy · ✓ Completed\n'
+    '\n'
+    'key|Alt+R  Show interim report\n'
+    'muted|Checks will keep running.'),
    ('Result · Reviewing outcomes',
     'accent',
     'box',
@@ -45,26 +50,16 @@ PAGES = [('Work',
     'bad|✕ Full suite · exit 1\nPi is checking which results change the report.')]),
  ('Work',
   'Goals and background work',
-  [('Goal waiting for your action',
+  [('Goal · Your turn',
     'warn',
     'box',
     False,
-    'Resize the preview and tell me what clips.\nmuted|Background task: snapshots are still running.'),
-   ('Goal waiting for a background task',
-    'accent',
-    'box',
-    True,
-    'The Linux build is running. Pi will continue when it finishes.'),
-   ('Goal waiting for an external event',
-    'accent',
-    'box',
-    False,
-    'The service is recovering. Pi will check at the scheduled time.'),
-   ('/goal status',
-    'fg',
-    'box',
-    False,
-    'key|Objective: verify panel readability\nmuted|Turn 3 · budget 18k / 100k'),
+    'Resize the preview to 54 columns.\n'
+    'key|Reply with the text that clips, or “fits”.\n'
+    'muted|Meanwhile: snapshots are running.'),
+   ('Goal · Building', 'accent', 'box', True, 'The Linux build is running. Pi will continue when it finishes.'),
+   ('Goal · Waiting', 'accent', 'box', False, 'Next: Pi checks the service at the scheduled time.'),
+   ('/goal status', 'fg', 'box', False, 'key|Objective: verify panel readability\nmuted|Turn 3 · budget 18k / 100k'),
    ('Goal complete', 'ok', 'box', False, 'Narrow and wide Result layouts verified.'),
    ('Goal blocked', 'bad', 'box', False, 'The test host is unavailable. Verification is paused.'),
    ('Automatic continuation', 'fg', 'plain', False, 'muted|▸ Goal continuation · Ctrl+O to expand'),
@@ -72,10 +67,17 @@ PAGES = [('Work',
     'fg',
     'plain',
     False,
-    'accent|▾ Jobs · 1 running · 1 completed\n'
-    'ok|└─ ✓ completed  Markdown copy\n'
-    'muted|⎿  Output: .pi/tasks/copy.log'),
-   ('/jobs', 'accent', 'box', False, 'accent|↻ running  UI snapshots · b012\nok|✓ completed  Markdown copy · b013'),
+    'accent|▾ Jobs · 1 running · 1 failed\n'
+    '  Test browser Pi toolchain · × Failed · exit 1\n'
+    '\n'
+    '● Background(Test browser Pi toolchain)\n'
+    'bad|  ⎿  × Failed · exit 1\n'
+    'choice|     Logs · /logs bff694472'),
+   ('/jobs',
+    'accent',
+    'box',
+    False,
+    'UI snapshots · Running · b012\nMarkdown copy · Completed · b013\nmuted|Select a job to inspect its logs'),
    ('/logs b013',
     'fg',
     'box',
@@ -95,10 +97,7 @@ PAGES = [('Work',
     'fg',
     'box',
     False,
-    'key|● Read(src/panel.ts)\n'
-    '  42 │ const title = panel.title;\n'
-    '  43 │ return renderBox(title);\n'
-    'muted|Took 240ms'),
+    'key|● Read(src/panel.ts)\n  42 │ const title = panel.title;\n  43 │ return renderBox(title);\nmuted|Took 240ms'),
    ('Shell · bun test', 'fg', 'box', False, 'muted|$ bun test ui.test.ts\nok|✓ 12 passed\nmuted|Took 2s'),
    ('Update(src/ui.ts)',
     'fg',
@@ -135,9 +134,7 @@ PAGES = [('Work',
     'choice',
     'box',
     False,
-    'key|› src/frame.ts       +1 −1\n'
-    '  src/result.ts      +8 −2\n'
-    'muted|↑↓  Files    Enter  Review diff    Esc  Close'),
+    'sel|› src/frame.ts       +1 −1\n  src/result.ts      +8 −2\nmuted|Enter Review diff · ↑↓ Select file · Esc Close'),
    ('Pi Lens · diagnostics',
     'warn',
     'box',
@@ -155,14 +152,18 @@ PAGES = [('Work',
     'choice',
     'box',
     False,
-    'key|Which panel fill should Pi use?\nsel|› ● Soft tint\n  ○ No fill\nmuted|  ○ Type something…'),
+    'Which panel fill should Pi use?\nsel|› Soft tint\n  No fill\n  Type something…'),
    ('Question · Surfaces · 2 / 2',
     'choice',
     'box',
     False,
-    'ok|☑ Result   ☑ Dialogs   ☐ Tool cards\n'
+    'Which surfaces should change?\n'
+    'muted|2 selected\n'
+    'sel|› ☑ Result\n'
+    'choice|  ☑ Dialogs\n'
+    '  ☐ Tool cards\n'
     'muted|Notes: Keep paragraph text at full contrast.\n'
-    'key|← Back   Tab Submit   Esc Cancel'),
+    'key|Space Toggle · Tab Switch question · Esc Cancel'),
    ('Question · Pick a layout',
     'choice',
     'box',
@@ -230,7 +231,7 @@ PAGES = [('Work',
     False,
     'sel|› 09:43  Compare narrow results\n'
     '  09:17  Check the light palette\n'
-    'muted|↑↓ Select · Enter Restore · Esc Close'),
+    'muted|Enter Restore · ↑↓ Select draft · Esc Close'),
    ('Ctrl+G · Chord hint', 'fg', 'plain', False, 'key|S  stash    U  unstash    L  list    C  copy    X  cut'),
    ('@ completion · FFF',
     'choice',
@@ -368,7 +369,7 @@ PAGES = [('Work',
     'sel|› Tool cards           Compact\n'
     '  Group tool runs      On\n'
     '  Working shimmer      On\n'
-    'muted|↑↓  Setting   ←→  Value   Esc  Close'),
+    'muted|Enter Change value · ↑↓ Select setting · Esc Close'),
    ('Statusline · working',
     'accent',
     'plain',
@@ -415,7 +416,7 @@ PAGES = [('Work',
     False,
     '  Ctrl+S   Stash or restore latest draft\n'
     '  Alt+I    Insert a literal tab\n'
-    '  Alt+R    Show result now when waiting'),
+    '  Alt+R    Show interim report when waiting'),
    ('Semantic roles',
     'fg',
     'box',

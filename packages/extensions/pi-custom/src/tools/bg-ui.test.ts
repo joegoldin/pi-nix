@@ -21,7 +21,7 @@ test("background tools show human names and summaries rather than argument dumps
   for (const toolName of ["bg_run", "bg_status", "bg_logs", "bg_kill"]) {
     const card = buildCard({ toolName, args: {}, cwd: "/tmp", isPartial: false, isError: false, result: { details: { task }, content: [{ type: "text", text: "output" }] } }, { theme, config: DEFAULTS, highlight: s => [s], languageOf: () => undefined });
     expect(card.target).toBe("Run tests");
-    expect(card.summary).toContain("failed");
+    expect(card.summary).toContain("Failed");
   }
 });
 
@@ -52,7 +52,7 @@ test("job panels display and honor the configured cancel key", () => {
     kb.setUserBindings({ ...previous, "tui.select.cancel": "x" });
     let closed = false;
     const panel = taskPanel("Jobs", () => ["running"], theme, () => 12, () => {}, () => { closed = true; });
-    expect(panel.render(40).join("\n")).toContain("x close");
+    expect(panel.render(40).join("\n")).toContain("x Close");
     panel.handleInput("\x1b");
     expect(closed).toBe(false);
     panel.handleInput("x");
@@ -64,9 +64,9 @@ test("job panels display and honor the configured cancel key", () => {
 
 test("collapsed background notifications show actual exit outcomes", () => {
  const failed = taskNotification({ ...task, exitCode: 7 }, theme, false).render(100).join("\n");
- expect(failed).toContain("failed (7)");
+ expect(failed).toContain("Failed · exit 7");
  const stopped = taskNotification({ ...task, status: "killed", error: undefined, signal: "SIGTERM" }, theme, false).render(100).join("\n");
- expect(stopped).toContain("killed (SIGTERM)");
+ expect(stopped).toContain("Killed (SIGTERM)");
 });
 
 
@@ -78,16 +78,59 @@ test("jobs widget is compact, click-expandable and follows Ctrl+O without revivi
   const widget = taskWidget(() => tasks, seen, theme, () => full, () => { redraws++; });
   expect(widget.render(80)).toHaveLength(1);
   expect(widget.render(80).join("\n")).toContain("1 running");
-  expect(widget.render(80).join("\n")).not.toContain("failed");
+  expect(widget.render(80).join("\n")).not.toContain("Failed");
   widget.handleMouse({ type: "click", button: "left" } as never);
   expect(widget.render(80).join("\n")).toContain("Build");
   widget.handleMouse({ type: "click", button: "left" } as never);
   expect(widget.render(80)).toHaveLength(1);
   full = true;
   expect(widget.render(80).join("\n")).toContain("Run tests");
-  expect(widget.render(80).join("\n")).toContain("failed");
+  expect(widget.render(80).join("\n")).toContain("Failed");
   for (const width of [8, 24, 80]) expect(widget.render(width).every(row => visibleWidth(row) <= width)).toBe(true);
   full = false;
   expect(widget.render(80)).toHaveLength(1);
   expect(redraws).toBe(2);
+});
+
+test("a failed job receipt names the job and exit once; selecting it reads the actual output file", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { registerBackgroundTasks } = await import("./bg.ts");
+  const cwd = await mkdtemp(join(tmpdir(), "pi jobs #"));
+  const tools = new Map(), commands = new Map(), listeners = new Map();
+  const receipt = Promise.withResolvers<TaskSnapshot>();
+  const panels: string[] = [];
+  let chosen = "";
+  const ctx = { cwd, mode: "tui", hasUI: true, sessionManager: { getSessionId: () => "session" }, ui: {
+    select: async (_title: string, labels: string[]) => (chosen = labels[0]),
+    custom: async (factory: Function) => { const panel = factory({ terminal: { rows: 30 }, requestRender() {} }, theme, {}, () => {}); panels.push(stripTerminalSequences(panel.render(96).join("\n"))); },
+    notify(message: string) { throw new Error(message); }, setWidget() {},
+  } };
+  registerBackgroundTasks({ registerTool(t: any) { tools.set(t.name, t); }, registerCommand(n: string, c: any) { commands.set(n, c); },
+    registerMessageRenderer() {}, on(n: string, f: Function) { listeners.set(n, f); }, sendMessage(m: any) { receipt.resolve(m.details); },
+  } as never);
+  try {
+    await tools.get("bg_run").execute("call", { name: "Test browser Pi toolchain", command: "printf 'browser fixture missing\\n'; exit 1", triggerOnCompletion: false }, undefined, undefined, ctx);
+    const t = await receipt.promise;
+    const rendered = stripTerminalSequences(taskNotification(t, theme, false).render(80).join("\n"));
+    expect(rendered.match(/Test browser Pi toolchain/g)).toHaveLength(1);
+    expect(rendered.match(/exit 1/ig)).toHaveLength(1);
+    expect(rendered).toContain(`/logs ${t.id}`);
+    expect(rendered).not.toContain(".pi/tasks");
+    await commands.get("jobs").handler("", ctx);
+    expect(chosen).toBe(`Test browser Pi toolchain · Failed · ${t.id}`);
+    expect(panels[0]).toContain("Logs · Test browser Pi toolchain");
+    expect(panels[0]).toContain("browser fixture missing");
+    await commands.get("logs").handler(t.id, ctx);
+    expect(panels[1]).toBe(panels[0]);
+  } finally { await listeners.get("session_shutdown")(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("expanded dock rows inspect the displayed job, without changing expansion", () => {
+  const inspected: string[] = [];
+  const widget = taskWidget(() => [task, { ...task, id: "b456" }], new Set(), theme, () => true, () => {}, id => inspected.push(id));
+  widget.render(50);
+  widget.handleMouse({ type: "click", button: "left", y: 2 } as never);
+  expect(inspected).toEqual(["b456"]);
 });

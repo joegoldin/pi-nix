@@ -12,13 +12,13 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readSync, statSync, type WriteStream } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { activityKey, reportActivity, type ActivityStatus } from "../program-status.ts";
-import { taskNotification, taskPanel, taskRows, taskWidget } from "./bg-ui.ts";
+import { taskNotification, taskPanel, taskLog, taskWidget } from "./bg-ui.ts";
 import {
 	formatLogs,
 	formatNotification,
@@ -57,7 +57,7 @@ interface Task extends TaskSnapshot {
 
 function snapshot(t: Task): TaskSnapshot {
 	const { id, name, command, description, status, pid, exitCode, signal, error, startTime, endTime, outputPath } = t;
-	return { id, name, command, description, status, pid, exitCode, signal, error, startTime, endTime, outputPath };
+	return { id, name, command, description, status, pid, exitCode, signal, error, startTime, endTime, outputPath, absoluteOutputPath: t.absOutputPath };
 }
 
 /** The shell bg_run runs commands with: the user's, never as a login shell. */
@@ -409,33 +409,44 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 
 	pi.registerMessageRenderer("background-task-notification", (message, options, theme) => {
 		const t = message.details as TaskSnapshot | undefined;
-		return t ? taskNotification(t, theme, options.expanded) : { render: () => [String(message.content)], invalidate() {} };
+		const task = t && !t.absoluteOutputPath && ctxRef ? { ...t, absoluteOutputPath: resolve(ctxRef.cwd, t.outputPath) } : t;
+		return task ? taskNotification(task, theme, options.expanded, tasks.has(task.id)) : { render: () => [String(message.content)], invalidate() {} };
 	});
 
+	async function showLog(t: Task, ctx: ExtensionContext, bytes?: number) {
+		try {
+			const { text, total, read } = readLog(t, clampBytes(bytes), true);
+			const output = formatLogs(text, total, read, true, t.outputPath);
+			if (ctx.mode !== "tui") return ctx.ui.notify(output, "info");
+			const log = stripTerminalSequences(text).replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").split("\n");
+			await ctx.ui.custom<void>((tui, theme, _keys, done) => taskPanel(`Logs · ${stripTerminalSequences(t.name).replace(/\s+/g, " ")}`, () => [
+				taskLog(snapshot(t), theme, true),
+				...(read < total ? [`Last ${formatSize(read)} of ${formatSize(total)}`] : []),
+				...(text ? log : ["(no output yet)"]),
+			], theme, () => tui.terminal.rows, () => tui.requestRender(), done), { overlay: true, overlayOptions: { width: "90%", anchor: "center" } });
+		} catch (err) { ctx.ui.notify((err as Error).message, "error"); }
+	}
+
 	pi.registerCommand("jobs", {
-		description: "List background tasks",
+		description: "Inspect background jobs and open their logs",
 		handler: async (_args, ctx) => {
-			for (const t of list()) if (t.status !== "running") seen.add(t.id);
+			const jobs = list().reverse();
+			for (const t of jobs) if (t.status !== "running") seen.add(t.id);
 			refreshStatus();
-			if (!ctx.hasUI) return ctx.ui.notify(formatSnapshotList(list().map(snapshot)), "info");
-			await ctx.ui.custom<void>((tui, theme, _keys, done) => taskPanel("Background tasks", () => taskRows(list().map(snapshot), theme), theme, () => tui.terminal.rows, () => tui.requestRender(), done), { overlay: true, overlayOptions: { width: "90%", anchor: "center" } });
+			if (!ctx.hasUI || !jobs.length) return ctx.ui.notify(formatSnapshotList(jobs), "info");
+			const labels = jobs.map(t => `${stripTerminalSequences(t.name).replace(/\s+/g, " ")} · ${t.status[0].toUpperCase() + t.status.slice(1)} · ${t.id}`);
+			const choice = await ctx.ui.select("Jobs · Select a job to inspect its logs", labels);
+			if (choice !== undefined) await showLog(jobs[labels.indexOf(choice)]!, ctx);
 		},
 	});
 
 	pi.registerCommand("logs", {
 		description: "Show the tail of a background task's output: /logs <id> [maxBytes]",
-		getArgumentCompletions: (prefix) => list().filter((t) => t.id.startsWith(prefix)).map((t) => ({ value: t.id, label: t.id, description: t.name })),
+		getArgumentCompletions: prefix => list().filter(t => t.id.startsWith(prefix) || t.name.toLowerCase().includes(prefix.toLowerCase())).map(t => ({ value: t.id, label: t.name, description: t.id })),
 		handler: async (args, ctx) => {
 			const [id = "", bytes] = args.trim().split(/\s+/);
-			try {
-				const t = resolveId(list(), id);
-				const { text, total, read } = readLog(t, clampBytes(bytes ? Number(bytes) : undefined), true);
-				const output = formatLogs(text, total, read, true, t.outputPath);
-				if (!ctx.hasUI) return ctx.ui.notify(output, "info");
-				await ctx.ui.custom<void>((tui, theme, _keys, done) => taskPanel(`Logs · ${t.id}`, () => stripTerminalSequences(output).split("\n"), theme, () => tui.terminal.rows, () => tui.requestRender(), done), { overlay: true, overlayOptions: { width: "90%", anchor: "center" } });
-			} catch (err) {
-				ctx.ui.notify((err as Error).message, "error");
-			}
+			try { await showLog(resolveId(list(), id), ctx, bytes ? Number(bytes) : undefined); }
+			catch (err) { ctx.ui.notify((err as Error).message, "error"); }
 		},
 	});
 
@@ -471,7 +482,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		ctx.ui.setStatus(STATUS_KEY, undefined);
 		if (ctx.mode === "tui") ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => {
 			repaint = () => tui.requestRender();
-			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint);
+			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint, id => { const t = tasks.get(id); if (t) void showLog(t, ctx); });
 		}, { placement: "belowEditor" });
 		refreshStatus();
 	});

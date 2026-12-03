@@ -146,8 +146,8 @@ export function previewOf(text: string, width: number): string {
 	return `${chars.slice(0, Math.max(0, width - 1)).join("")}${ELLIPSIS}`;
 }
 
-const HELP = "enter restore · c copy · d delete · D clear all · / filter · esc close";
-const FILTER_HELP = "type to narrow · enter restore · esc leave the filter";
+const HELP = "Enter Restore · ↑↓ Select draft · c Copy · d Delete · D Clear all · / Filter · Esc Close";
+const FILTER_HELP = "Enter Restore · Type to filter · Esc Leave filter";
 
 /**
  * The help, wrapped onto as many rows as it needs.

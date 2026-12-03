@@ -6,13 +6,15 @@
 // than a raw argument dump. Tools that ship their own renderers keep them; that
 // decision lives in render.ts, not here.
 
-import { relative, isAbsolute } from "node:path";
+import { statSync } from "node:fs";
+import { basename, relative, isAbsolute } from "node:path";
 import type { CardModel, CardState, UiTheme } from "./card.ts";
 import type { UiConfig } from "./config.ts";
 import { reviewDiff } from "./review-diff.ts";
 import { countChanges, parseDiff, renderDiffRows } from "./diff.ts";
 import { iconFor } from "./icons.ts";
-import { taskLabel, taskRows } from "../tools/bg-ui.ts";
+import { fileLink, toolPath } from "./file-link.ts";
+import { taskOutcome, taskLog, taskRows } from "../tools/bg-ui.ts";
 import type { TaskSnapshot } from "../tools/bg-format.ts";
 
 export interface ToolResultLike {
@@ -134,7 +136,7 @@ function readCard(input: CardInput, deps: CardDeps): CardModel {
 	const docs = PI_DOCS.exec(path);
 	const model: CardModel = {
 		title: docs ? "Read docs" : "Read",
-		target: docs ? `pi ${docs[1]}/${docs[2]}` : displayPath(path, input.cwd),
+		target: fileLink(docs ? `pi ${docs[1]}/${docs[2]}` : displayPath(path, input.cwd), toolPath(path, input.cwd)),
 		detail:
 			offset !== undefined || limit !== undefined
 				? [offset !== undefined ? `from ${offset}` : "", limit !== undefined ? `${limit} lines` : ""]
@@ -204,7 +206,7 @@ function bashCard(input: CardInput, deps: CardDeps): CardModel {
 function editCard(input: CardInput, deps: CardDeps): CardModel {
 	const { theme } = deps;
 	const path = str(input.args.path) ?? "";
-	const model: CardModel = { title: "Update", target: displayPath(path, input.cwd), state: stateOf(input) };
+	const model: CardModel = { title: "Update", target: fileLink(displayPath(path, input.cwd), toolPath(path, input.cwd)), state: stateOf(input) };
 	if (model.state === "pending") return model;
 	if (model.state === "error") return { ...model, ...errorBody(input, deps) };
 
@@ -239,7 +241,7 @@ function writeCard(input: CardInput, deps: CardDeps): CardModel {
 	const { theme } = deps;
 	const path = str(input.args.path) ?? "";
 	const content = str(input.args.content) ?? "";
-	const model: CardModel = { title: "Write", target: displayPath(path, input.cwd), state: stateOf(input) };
+	const model: CardModel = { title: "Write", target: fileLink(displayPath(path, input.cwd), toolPath(path, input.cwd)), state: stateOf(input) };
 	if (model.state === "pending") return model;
 	if (model.state === "error") return { ...model, ...errorBody(input, deps) };
 	// Overwriting a file is an edit with every line in play; show it as one.
@@ -270,7 +272,7 @@ function writeCard(input: CardInput, deps: CardDeps): CardModel {
 function lsCard(input: CardInput, deps: CardDeps): CardModel {
 	const { theme, config } = deps;
 	const path = str(input.args.path) ?? ".";
-	const model: CardModel = { title: "List", target: displayPath(path, input.cwd), state: stateOf(input) };
+	const model: CardModel = { title: "List", target: fileLink(displayPath(path, input.cwd), toolPath(path, input.cwd)), state: stateOf(input) };
 	if (model.state === "pending") return model;
 	if (model.state === "error") return { ...model, ...errorBody(input, deps) };
 	const { body, notice } = splitNotice(textOf(input.result));
@@ -278,7 +280,8 @@ function lsCard(input: CardInput, deps: CardDeps): CardModel {
 	const rows = entries.map((entry) => {
 		const isDir = entry.endsWith("/");
 		const icon = iconFor(entry, isDir, config.nerdIcons);
-		return isDir ? theme.fg("accent", `${icon}${entry}`) : `${theme.fg("muted", icon)}${entry}`;
+		const linked = fileLink(entry, entry, toolPath(path, input.cwd));
+		return isDir ? theme.fg("accent", `${icon}${linked}`) : `${theme.fg("muted", icon)}${linked}`;
 	});
 	const summary = `Listed ${theme.bold(String(entries.length))} ${entries.length === 1 ? "entry" : "entries"}`;
 	return { ...model, summary: notice ? `${summary} ${theme.fg("muted", notice)}` : summary, body: rows };
@@ -302,7 +305,7 @@ function findCard(input: CardInput, deps: CardDeps): CardModel {
 	return {
 		...model,
 		summary: notice ? `${summary} ${theme.fg("muted", notice)}` : summary,
-		body: files.map((file) => `${theme.fg("muted", iconFor(file, false, config.nerdIcons))}${file}`),
+		body: files.map((file) => `${theme.fg("muted", iconFor(file, false, config.nerdIcons))}${fileLink(file, file, toolPath(path || ".", input.cwd))}`),
 	};
 }
 
@@ -346,6 +349,7 @@ function grepCard(input: CardInput, deps: CardDeps): CardModel {
 	const rows: string[] = [];
 	const files = new Set<string>();
 	let matches = 0;
+	const search = toolPath(path || ".", input.cwd);
 	let current: string | undefined;
 	for (const line of linesOf(body)) {
 		const hit = GREP_MATCH.exec(line);
@@ -356,7 +360,13 @@ function grepCard(input: CardInput, deps: CardDeps): CardModel {
 		if (file !== current) {
 			current = file;
 			files.add(file);
-			rows.push(theme.fg("accent", `${iconFor(file, false, config.nerdIcons)}${file}`));
+			// A single-file search prints only its basename. A directory search prints relative paths.
+			let base = search;
+			if (search && file === basename(search)) {
+				try { if (statSync(search).isFile()) base = undefined; } catch { base = undefined; }
+			}
+			const label = base ? fileLink(file, file, base) : fileLink(file, search);
+			rows.push(theme.fg("accent", `${iconFor(file, false, config.nerdIcons)}${label}`));
 		}
 		if (hit) matches++;
 		const gutter = theme.fg("dim", `${lineNo.padStart(5)}${hit ? ":" : " "}`);
@@ -450,9 +460,10 @@ function backgroundCard(input: CardInput, deps: CardDeps): CardModel {
 	};
 	if (model.state === "error") return { ...model, ...errorBody(input, deps) };
 	if (!input.result || input.isPartial) return model;
-	if (input.toolName === "bg_logs") return { ...model, summary: task ? taskLabel(task, deps.theme) : undefined, body: linesOf(textOf(input.result)), tail: true };
+	if (task) model.state = task.status === "failed" ? "error" : task.status === "completed" ? "success" : "pending";
+	if (input.toolName === "bg_logs") return { ...model, summary: task ? taskOutcome(task, deps.theme) : undefined, body: linesOf(textOf(input.result)), tail: true };
 	if (details?.tasks) return { ...model, summary: deps.theme.fg("muted", plural(details.tasks.length, "task")), body: taskRows(details.tasks, deps.theme) };
-	if (task) return { ...model, summary: taskLabel(task, deps.theme), body: [deps.theme.fg("dim", `$ ${task.command}`), deps.theme.fg("dim", task.outputPath)] };
+	if (task) return { ...model, summary: taskOutcome(task, deps.theme), body: [deps.theme.fg("dim", `$ ${task.command}`), taskLog(task, deps.theme)] };
 	return { ...model, body: linesOf(textOf(input.result)) };
 }
 

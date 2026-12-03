@@ -21,6 +21,8 @@ export interface TaskSnapshot {
 	endTime?: number;
 	/** Relative to the session's working directory, as the model is shown it. */
 	outputPath: string;
+	/** Local file link that remains valid on replay, even outside the launch directory. */
+	absoluteOutputPath?: string;
 }
 
 const ICON: Record<TaskStatus, string> = { running: "▶", completed: "✓", killed: "■", failed: "✗" };

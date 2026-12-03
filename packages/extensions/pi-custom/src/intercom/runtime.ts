@@ -171,11 +171,14 @@ export class Intercom {
 		this.lastName = this.identity().name;
 		this.startNamePoll();
 		const generation = this.generation;
+		// A connected Pi broker can answer a roster request before the startup timer fires.
+		this.claudeNote = !this.config.claude.enabled ? "Claude Code peering is off (intercom config claude.enabled)."
+			: !ctx.hasUI ? "Claude Code sessions are reachable from interactive sessions only." : undefined;
 		// After session_start returns, so a slow broker never delays startup.
 		setTimeout(() => {
 			if (generation !== this.generation) return;
 			void this.connect().catch(() => this.scheduleReconnect());
-			void this.startClaude(ctx, generation);
+			if (this.config.claude.enabled && ctx.hasUI) void this.startClaude(ctx, generation);
 		}, 0);
 	}
 
@@ -391,15 +394,6 @@ export class Intercom {
 	// ── Claude Code peering ───────────────────────────────────────────────
 
 	private async startClaude(ctx: ExtensionContext, generation: number): Promise<void> {
-		if (!this.config.claude.enabled) {
-			this.claudeNote = "Claude Code peering is off (intercom config claude.enabled).";
-			return;
-		}
-		// One-shot runs would be listed only until they exit.
-		if (!ctx.hasUI) {
-			this.claudeNote = "Claude Code sessions are reachable from interactive sessions only.";
-			return;
-		}
 		if (this.claude) return;
 		const claude = new ClaudeTransport({
 			onMessage: (m) => this.fromClaude(m),

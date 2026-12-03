@@ -12,7 +12,8 @@ const WAIT_MS = 5 * 60_000;
 
 type Interim = "requested" | "deadline";
 type ResultKind = "final" | "interim" | "update";
-type ResultMark = { entryId: string; kind: ResultKind };
+type Assessment = "Succeeded" | "Partial" | "Failed";
+type ResultMark = { entryId: string; kind: ResultKind; assessment?: Assessment };
 interface Work {
 	startedAt: number;
 	jobs: Map<string, TaskSnapshot>;
@@ -25,6 +26,7 @@ interface Work {
 	lateReview?: "pending" | "running";
 	candidate?: string;
 	failed?: boolean;
+	assessment?: Assessment;
 	checkpoint: boolean;
 }
 
@@ -37,7 +39,7 @@ function reviewText(ready: TaskSnapshot[], running: TaskSnapshot[], interim?: In
 	const instruction = late
 		? "The checks left running after the interim report have now finished. Compare their outcomes with the published report. Only if they materially change its findings or verification, give the user a clearly labeled update. Otherwise end without a reply. Do not start or wait for more jobs in this review."
 		: interim
-		? `${interim === "requested" ? "The user chose Show result now." : "The wait reached its time limit."} Publish a full interim report now based on current evidence. Name unverified checks; do not wait for, poll, or stop the remaining jobs. Do not claim success for pending verification.`
+		? `${interim === "requested" ? "The user chose Show interim report." : "The wait reached its time limit."} Publish a full interim report now based on current evidence. Name unverified checks; do not wait for, poll, or stop the remaining jobs. Do not claim success for pending verification.`
 		: "Reassess the work using these outcomes before publishing. If an outcome invalidates an assumption, investigate and continue the work rather than releasing an earlier draft. A final result should be a normal, complete assistant reply, not a tool call. If you need more background checks, update work_result_wait.";
 	return [instruction, ...ready.map(formatNotification), ...(running.length ? ["Still running:", ...running.map(job => `- ${oneLine(job.name)} (${job.id})`)] : [])].join("\n\n");
 }
@@ -71,8 +73,8 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	}
 
 	function refresh() {
-		if (work?.checkpoint && pending([...work.jobs.values()]).length) {
-			tick ??= setInterval(() => repaint?.(), 1000).unref();
+		if (work && !prompting && (work.checkpoint || work.lateReview === "running") && (busy || pending(selected(work)).length)) {
+			tick ??= setInterval(() => repaint?.(), 80).unref();
 		} else if (tick) {
 			clearInterval(tick);
 			tick = undefined;
@@ -98,6 +100,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 			current.interimSent = Boolean(current.interim);
 		}
 		for (const job of ready) current.delivered.add(job.id);
+		current.assessment = undefined;
 		current.candidate = undefined;
 		current.progress = undefined;
 		if (current.interim || !running.length) clearDeadline(current);
@@ -135,15 +138,28 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 	pi.registerCommand("result", { description: "Jump to the start of the latest work result", handler: async (_args, ctx) => jump(ctx) });
 
 	pi.registerTool({
+		name: "work_result_assess", label: "Assess result",
+		description: "Record the verdict for the next interactive Result title. Does not publish an answer or complete work.",
+		promptGuidelines: ["Before a final interactive work report, assess the user's request as a whole: Succeeded only with evidence, Partial for incomplete or unverified work, Failed for a failed request. Skip for ordinary conversation. Then write the full reply, leading with evidence. Never infer success from a job exit code."],
+		parameters: Type.Object({ assessment: Type.Union([Type.Literal("Succeeded"), Type.Literal("Partial"), Type.Literal("Failed")]) }),
+		async execute(_id, { assessment }) {
+			const active = work && participating && !goalActive();
+			if (active) work!.assessment = assessment;
+			return { content: [{ type: "text" as const, text: active ? `Result title: ${assessment}. Write the evidence in your reply.` : "No interactive Result is active." }], details: {} };
+		},
+	});
+
+	pi.registerTool({
 		name: "work_result_wait",
 		label: "Work result checkpoint",
 		description: "Hand off to Pi while waiting for named bg_run jobs relevant to the current interactive work result. Keeps live status visible and wakes you with new evidence. No draft or summary is required.",
 		promptSnippet: "Wait at a work-result checkpoint for specific background checks, without polling or releasing a premature final answer",
 		promptGuidelines: [
+			"Lead the final report with the specific evidence, failed step, or unresolved question. Separate verification and limits from navigation; never infer the outcome of the request from a process exit code.",
 			"Before publishing an interactive Result outside /goal, check whether any bg_run jobs from this request could change what you report or mark complete. Once independent work is done, call work_result_wait with those IDs and yield without a final reply, polling or sleeping. Use the outcomes to publish one Result.",
 			"Use only jobs whose outcomes could change the answer. Don't wait for detached services, watchers, unrelated work or results already accounted for. If you need the user, ask immediately instead of waiting; an empty jobIds list releases an existing checkpoint.",
 			"Reevaluate on a work-result review, including failures and the possibility that more work is needed. To publish, write the normal full final answer in your own assistant reply; do not compress it for the widget or duplicate it in a tool call.",
-			"If the user chooses Show result now or the wait expires, give a full interim report from the available evidence, stating pending verification. Do not wait for or kill the remaining jobs.",
+			"If the user chooses Show interim report or the wait expires, give a full interim report from the available evidence, stating pending verification. Do not wait for or kill the remaining jobs.",
 		],
 		parameters: Type.Object({
 			jobIds: Type.Array(Type.String(), { description: "Exact bg_run IDs for this request. Replaces the prior selection; empty releases the checkpoint." }),
@@ -232,7 +248,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 		const { candidate: entryId, delivered } = work;
 		const kind = work.lateReview ? "update" : work.interimSent ? "interim" : "final";
 		if (entryId && ctx.sessionManager.getEntry(entryId)) {
-			latest = { entryId, kind };
+			latest = { entryId, kind, ...(kind !== "interim" && work.assessment ? { assessment: work.assessment } : {}) };
 			pi.sendMessage({ customType: MARK, content: markLabel(kind), display: true, details: latest }, { triggerTurn: false });
 		}
 		if (work.checkpoint) summaryStart = work.startedAt;
@@ -285,7 +301,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 				const allJobs = [...current.jobs.values()];
 				const relevantOutcomes = outcomes(allJobs).filter(job => current.selected.has(job.id) || current.delivered.has(job.id));
 				return {
-					title,
+					title, live: !prompting && (running.length > 0 || busy),
 					jobs: [...running, ...relevantOutcomes, ...pending(allJobs).filter(job => !current.selected.has(job.id))],
 					note,
 					progress: current.interim ? undefined : current.progress,

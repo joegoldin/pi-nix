@@ -17,8 +17,7 @@ Tool results and completion notices use the shared custom cards and theme.
 The dock shows one compact Jobs summary, clickable to reveal up to five task names and their outcomes. Ctrl+O shows all
 jobs, including acknowledged history, and restores the local view when folded.
 Acknowledged results disappear from the dock and Rex metadata, not history.
-Automatic follow-up results remain working until consumed by the next turn. `/jobs` and `/logs <id>` open bordered views;
-Up/Down, Page Up/Down and Home/End scroll, and Escape or Enter closes them.
+Automatic follow-up results remain working until consumed by the next turn. Select a job in `/jobs`, click an expanded dock row, or enter `/logs <id>` to read its log. Up/Down, Page Up/Down and Home/End scroll the log; Escape or Enter closes it. Expanded receipts retain the file path after the session's live job IDs expire.
 Log views are bounded snapshots, not a live tail. Model-facing output and
 completion delivery are unchanged.
 
@@ -125,7 +124,7 @@ new check; Pi doesn't replay a draft or limit the length of the final reply.
 Select only checks whose results affect the answer, not servers or watchers.
 
 While the panel is waiting on a job, press **Alt+R** (Option+R on macOS) to
-show an interim report without stopping any jobs. The same fallback applies
+**Show interim report**. Checks keep running. The same fallback applies
 after five minutes of waiting.
 Jobs handed to the checkpoint still leave receipts when they finish. If an
 interim report left selected checks running, Pi groups their outcomes into one

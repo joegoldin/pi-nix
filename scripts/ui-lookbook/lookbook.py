@@ -29,7 +29,7 @@ def wrap(text, width):
 
 def draw_panel(panel, width, palette, tick=0):
     title, tone, shape, live, body = panel
-    attention = title in {'Goal waiting for your action', 'Approval needed', 'Review d1'} or title.startswith('Question ·')
+    attention = title in {'Goal · Your turn', 'Approval needed', 'Review d1'} or title.startswith('Question ·')
     if attention:
         tone = 'warn'
     bg, fg, accent = palette['bg'], palette['fg'], palette[tone]

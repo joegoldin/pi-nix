@@ -51,12 +51,13 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 			4: () => [launch("pass", 0, "Corrective rerun")],
 			5: () => [checkpoint("Checking the correction")],
 			6: () => [],
-			7: () => [{ type: "text", text: final }],
+			7: () => [call("work_result_assess", { assessment: "Succeeded" })],
+			8: () => [{ type: "text", text: final }],
 		};
 		const message = {
 			role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
 			content: steps[request]?.() ?? [{ type: "text", text: "Unexpected extra request" }],
-			stopReason: [1, 2, 4, 5].includes(request) ? "toolUse" : "stop",
+			stopReason: [1, 2, 4, 5, 7].includes(request) ? "toolUse" : "stop",
 			usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 		};
 		const stream = createAssistantMessageEventStream();
@@ -77,7 +78,7 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 	try {
 		await loader.reload();
 		expect(loader.getExtensions().errors).toEqual([]);
-		({ session } = await createAgentSession({ cwd: directory, agentDir: directory, model: model as never, thinkingLevel: "off", sessionManager: manager, settingsManager, resourceLoader: loader, tools: ["bg_run", "work_result_wait"] }));
+		({ session } = await createAgentSession({ cwd: directory, agentDir: directory, model: model as never, thinkingLevel: "off", sessionManager: manager, settingsManager, resourceLoader: loader, tools: ["bg_run", "work_result_wait", "work_result_assess"] }));
 		await session.bindExtensions({
 			mode: "tui",
 			onError: error => errors.push(error),
@@ -97,7 +98,7 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 		writeFileSync(join(directory, "pass"), "");
 		await until(() => manager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === "pi-custom:work-result"));
 		expect(rows()).toBe("");
-		expect(requests).toHaveLength(7);
+		expect(requests).toHaveLength(8);
 		expect(requests[6]).toContain("<status>completed</status>");
 		const branch = manager.getBranch();
 		const custom = branch.filter(entry => entry.type === "custom_message");
@@ -105,6 +106,7 @@ test("Pi saves a single full result after a failed shell job and corrective reru
 		expect(custom.filter(entry => entry.customType === "pi-custom-run-summary")).toHaveLength(1);
 		const marks = custom.filter(entry => entry.customType === "pi-custom:work-result");
 		expect(marks).toHaveLength(1);
+		expect(marks[0].details).toMatchObject({ assessment: "Succeeded" });
 		const mark = marks[0].details as { entryId: string };
 		expect((manager.getEntry(mark.entryId) as any)?.message.content[0].text).toBe(final);
 		expect(errors).toEqual([]);

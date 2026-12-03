@@ -61,6 +61,8 @@ function updateWaitWidget(ctx: ExtensionContext, waiting: Goal["waiting"]): void
 	ctx.ui.setWidget(WAIT_WIDGET, (tui, theme) => {
 		const reason = waitBody(waiting.reason);
 		const background = waiting.backgroundTask && waitBody(waiting.backgroundTask);
+		const live = waiting.waitingFor === "background";
+		const timer = live ? setInterval(() => tui.requestRender(), 80).unref() : undefined;
 		const frame = new Framed({
 			render(width) {
 				const rows = wrapTextWithAnsi(reason, width).map(line => theme.fg("text", line));
@@ -73,8 +75,8 @@ function updateWaitWidget(ctx: ExtensionContext, waiting: Goal["waiting"]): void
 				return rows.length > limit ? [...rows.slice(0, limit - 1), theme.fg("dim", "… /goal status for the full wait")] : rows;
 			},
 			invalidate() {},
-		}, `Goal ${waitLabel(waiting)}`, theme, waiting.waitingFor === "user" ? "warning" : "borderMuted");
-		return { render: (width: number) => width < 6 ? [] : frame.render(width), invalidate: () => frame.invalidate() };
+		}, `Goal · ${waiting.waitingFor === "user" ? "Your turn" : waiting.waitingFor === "background" ? "Running task" : "Waiting"}`, theme, waiting.waitingFor === "user" ? "warning" : "borderMuted", live, waiting.waitingFor === "user" ? "warning" : live ? "accent" : "muted");
+		return { render: (width: number) => width < 6 ? [] : frame.render(width), invalidate: () => frame.invalidate(), dispose: () => clearInterval(timer) };
 	}, { placement: "aboveEditor" });
 }
 

@@ -274,7 +274,7 @@ test("the current wait stays above the TUI editor rather than repeating in the t
 		expect(widget?.placement).toBe("aboveEditor");
 		const component = widget.factory({ terminal: { rows: 35 } }, theme);
 		const lines = component.render(50);
-		expect(lines[0]).toContain("Goal waiting for your action");
+		expect(lines[0]).toContain("Goal · Your turn");
 		expect(lines.join("\n")).toContain(reason);
 		expect(lines.join("\n")).toContain(background);
 		expect(colors).toContainEqual(["warning", "╭─"]);

@@ -69,7 +69,7 @@ class QuestionnaireView {
 		if (q.mode === "notes") {
 			if (matchesKey(data, "escape")) q.mode = "nav";
 			else if (matchesKey(data, "enter")) q.saveNote(this.input.getValue());
-			else this.input.handleInput(data);
+			else { this.input.handleInput(data); return; }
 			this.syncInput();
 			return;
 		}
@@ -107,7 +107,7 @@ class QuestionnaireView {
 		const { theme, q } = this;
 		if (!q.multipleQuestions) return "";
 		const chip = (text: string, active: boolean, ok: boolean) =>
-			active && theme.bg ? theme.bg("selectedBg", ` ${text} `) : theme.fg(ok ? "success" : "muted", ` ${text} `);
+			active && theme.bg ? theme.bg("selectedBg", ` ${text} `) : theme.fg(ok ? "accent" : "muted", ` ${text} `);
 		const parts = q.questions.map((question, i) => chip(`${q.answers.has(i) ? "■" : "□"} ${question.header}`, i === q.tab, q.answers.has(i)));
 		parts.push(chip("✓ Submit", q.onSubmitTab, q.unanswered().length === 0));
 		return `${theme.fg("dim", " ← ")}${parts.join("")}${theme.fg("dim", " →")}`;
@@ -121,7 +121,7 @@ class QuestionnaireView {
 		const rows: string[] = [];
 		q.rows().forEach((label, i) => {
 			const here = i === q.cursor;
-			const pointer = here ? theme.fg("accent", "❯ ") : "  ";
+			const pointer = here ? theme.fg("accent", "› ") : "  ";
 			if (label === TYPE_ROW) {
 				const n = `${i + 1}. `;
 				if (q.mode === "custom") {
@@ -138,8 +138,8 @@ class QuestionnaireView {
 				return;
 			}
 			const option = question.options[i];
-			const box = question.multiSelect ? (checked.has(label) ? theme.fg("accent", "[✔] ") : theme.fg("muted", "[ ] ")) : "";
-			const mark = answered?.kind === "option" && answered.answer === label ? theme.fg("success", " ✔") : "";
+			const box = question.multiSelect ? (checked.has(label) ? theme.fg("accent", "☑ ") : theme.fg("muted", "☐ ")) : "";
+			const mark = answered?.kind === "option" && answered.answer === label ? theme.fg("accent", " ✓") : "";
 			rows.push(`${pointer}${box}${i + 1}. ${here ? theme.bold(label) : label}${mark}`);
 			for (const line of wrapTextWithAnsi(option.description, Math.max(10, width - 5))) rows.push(`     ${theme.fg("muted", line)}`);
 		});
@@ -151,7 +151,7 @@ class QuestionnaireView {
 		const question = q.question!;
 		const out: string[] = [];
 		const badge = !q.multipleQuestions && theme.bg ? `${theme.bg("selectedBg", ` ${question.header} `)} ` : "";
-		out.push(...wrapTextWithAnsi(`${badge}${theme.bold(question.question)}`, width), "");
+		out.push(...wrapTextWithAnsi(`${badge}${theme.bold(question.question)}`, width), ...(question.multiSelect ? [theme.fg("muted", `${q.checked.get(q.tab)?.size ?? 0} selected`)] : []), "");
 		const focused = question.options[q.cursor];
 		const preview = !question.multiSelect && question.options.some((o) => o.preview) ? focused?.preview : undefined;
 		if (preview !== undefined && width >= SIDE_BY_SIDE_MIN) {
@@ -189,31 +189,25 @@ class QuestionnaireView {
 		const missing = q.unanswered();
 		out.push("", missing.length ? theme.fg("warning", `⚠ Answer remaining questions before submitting: ${missing.join(", ")}`) : "Ready to submit your answers?");
 		out.push(
-			`${q.submitCursor === 0 ? theme.fg("accent", "❯ ") : "  "}Submit answers`,
-			`${q.submitCursor === 1 ? theme.fg("accent", "❯ ") : "  "}Cancel`,
+			`${q.submitCursor === 0 ? theme.fg("accent", "› ") : "  "}Submit answers`,
+			`${q.submitCursor === 1 ? theme.fg("accent", "› ") : "  "}Cancel`,
 		);
 		return out;
 	}
 
 	private hints(): string {
 		const q = this.q;
-		const parts = q.onSubmitTab
-			? ["Enter to select", "↑/↓ to navigate", "n to add a note", "Tab to switch questions", "Esc to cancel"]
-			: [
-					"Enter to select",
-					"↑/↓ to navigate",
-					...(q.question?.multiSelect ? ["Space to toggle"] : []),
-					...(q.mode === "nav" ? ["n to add notes"] : []),
-					...(q.multipleQuestions ? ["Tab to switch questions"] : []),
-					"Esc to cancel",
-				];
+		const parts = q.mode === "notes" ? ["Enter Save note", "Esc Discard note"]
+			: q.mode === "custom" ? ["Enter Use text", "↑↓ Select row", "Esc Cancel"]
+			: [ ...(q.question?.multiSelect && q.currentRow() !== NEXT_ROW ? ["Space Toggle"] : []),
+				"Enter Select", "↑↓ Select row", "n Add note", ...(q.multipleQuestions ? ["Tab Switch question"] : []), "Esc Cancel" ];
 		return this.theme.fg("dim", parts.join(" · "));
 	}
 
 	render(width: number): string[] {
 		const tabs = this.tabs();
 		const body = this.q.onSubmitTab ? this.submitBody(width) : this.questionBody(width);
-		return [...(tabs ? [tabs, ""] : []), ...body, "", this.hints()].map((l) => (visibleWidth(l) > width ? truncateToWidth(l, width, "…") : l));
+		return [...(tabs ? [tabs, ""] : []), ...body, "", ...wrapTextWithAnsi(this.hints(), Math.max(1, width))].map((l) => (visibleWidth(l) > width ? truncateToWidth(l, width, "…") : l));
 	}
 
 	invalidate(): void {}
@@ -363,7 +357,7 @@ export function registerAsk(pi: ExtensionAPI): void {
 						// An inline dialog may still be queued when send-now aborts its tool.
 						if (signal?.aborted) { done(); return { render: () => [], invalidate() {} }; }
 						const view = new QuestionnaireView(q, theme as never, close);
-						const framed = new Framed(view, "Question", theme as never);
+						const framed = new Framed(view, () => q.onSubmitTab ? "Question · Review" : `Question · ${q.question!.header} · ${q.tab + 1}/${questions.length}`, theme as never, "warning");
 						return {
 							render: (w: number) => framed.render(w),
 							invalidate: () => framed.invalidate(),

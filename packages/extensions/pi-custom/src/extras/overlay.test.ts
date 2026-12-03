@@ -171,8 +171,8 @@ describe("renderStash", () => {
 	it("scrolls rather than drawing every entry", () => {
 		const many = Array.from({ length: 25 }, (_, i) => `draft ${i}`);
 		const rows = renderStash(many, 0, 60, true, theme);
-		const shown = rows.filter((r) => r.includes("draft "));
-		expect(shown).toHaveLength(VISIBLE_ROWS);
+		const shown = rows.flatMap((row) => [...row.matchAll(/draft (\d+)/g)].map((match) => Number(match[1])));
+		expect(shown).toEqual(Array.from({ length: VISIBLE_ROWS }, (_, i) => i));
 		expect(rows.join("\n")).toContain("25 saved");
 	});
 
@@ -183,8 +183,8 @@ describe("renderStash", () => {
 	});
 
 	it("offers different keys while filtering", () => {
-		expect(renderStash(["a"], 0, 80, true, theme, "", false).join("\n")).toContain("d delete");
-		expect(renderStash(["a"], 0, 80, true, theme, "", true).join("\n")).toContain("type to narrow");
+		expect(renderStash(["a"], 0, 80, true, theme, "", false).join("\n")).toContain("d Delete");
+		expect(renderStash(["a"], 0, 80, true, theme, "", true).join("\n")).toContain("Type to filter");
 	});
 
 	it("marks the selected row and only that row", () => {
@@ -199,7 +199,7 @@ describe("renderStash", () => {
 	});
 
 	it("lists the keys it binds", () => {
-		const help = renderStash(entries, 0, 60, true, theme).join("\n");
+		const help = renderStash(entries, 0, 60, true, theme).join("\n").toLowerCase();
 		for (const key of ["restore", "copy", "delete", "clear"]) expect(help).toContain(key);
 	});
 

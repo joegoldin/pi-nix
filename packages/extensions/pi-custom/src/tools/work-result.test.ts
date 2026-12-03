@@ -91,7 +91,7 @@ test("a failing selected check wakes review early, a rerun stays in the same wor
 		h.start("custom");
 		h.jobs.started(task("rerun"));
 		await h.wait(["broad", "other", "rerun"], "Checking whether the failure was pre-existing");
-		expect(h.rows().join(" ")).toMatch(/Reassessing.*rerun check.*failed.*broad check.*what these outcomes mean.*pre-existing/);
+		expect(h.rows().join(" ")).toMatch(/Reassessing.*rerun check.*broad check.*Failed.*what these outcomes mean.*pre-existing/);
 		h.finish();
 		h.jobs.finished(task("other", "completed"));
 		h.jobs.finished(task("rerun", "completed"));
@@ -123,8 +123,9 @@ test("the in-progress result wraps the whole status without clipping or a scroll
 		for (const width of [54, 110]) {
 			const rows = h.rows(width);
 			expect(rows.every(row => visibleWidth(row) === width)).toBe(true);
-			expect(rows.slice(2, -2).map(row => row.slice(2, -2).trim()).join(" ")).toBe(progress);
-			expect(rows.at(-2)).toContain("Alt+R · Show result now");
+			expect(rows.slice(2, -3).map(row => row.slice(2, -2).trim()).join(" ")).toBe(progress);
+			expect(rows.at(-3)).toContain("Alt+R Show interim report");
+			expect(rows.at(-2)).toContain("Checks will keep running.");
 		}
 	} finally { h.shutdown(); }
 });
@@ -140,11 +141,11 @@ test("the Result panel keeps plain status labels and the full action at narrow w
 	const rows = widget.render(24).map(stripTerminalSequences);
 	expect(rows.every(row => visibleWidth(row) === 24)).toBe(true);
 	const body = rows.slice(1, -1).map(row => row.slice(2, -2).trim()).join(" ");
-	expect(body).toContain("failed (1) Local");
+	expect(body).toContain("Local tests · × Failed · exit 1");
 	expect(body).not.toContain("opaque-id");
-	expect(body).toContain("Alt+R · Show result now");
+	expect(body).toContain("Alt+R Show interim report");
 	expect(slots).toContain("text:Verifying");
-	expect(slots).toContain("error:× failed (1)");
+	expect(slots).toContain("error:× Failed · exit 1");
 });
 
 for (const cause of ["hotkey", "deadline"] as const) {
@@ -159,13 +160,13 @@ for (const cause of ["hotkey", "deadline"] as const) {
 				expect(h.commands.has("show-result")).toBe(false);
 				h.emit("ui_prompt_start");
 				expect(h.rows().join(" ")).toContain("Waiting for you");
-				expect(h.rows().join(" ")).not.toContain("Show result now");
+				expect(h.rows().join(" ")).not.toContain("Show interim report");
 				expect(h.key("\x1br")).toBeUndefined();
 				h.emit("ui_prompt_end");
 				expect(h.rows(1).every(row => visibleWidth(row) <= 1)).toBe(true);
 				expect(h.rows(24).every(row => visibleWidth(row) === 24)).toBe(true);
 				const rows = h.rows();
-				const action = rows.findIndex(row => row.includes("Alt+R · Show result now"));
+				const action = rows.findIndex(row => row.includes("Alt+R Show interim report"));
 				expect(action).toBeGreaterThan(0);
 				expect(rows[0]).toStartWith("╭");
 				expect(rows.at(-1)).toEndWith("╯");

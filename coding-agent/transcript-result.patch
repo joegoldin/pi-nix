@@ -29,7 +29,7 @@
  	setOutputPad(padding: number): void {
  		this.outputPad = padding;
  		// Markdown takes its padding at construction.
-@@ -145,7 +154,27 @@
+@@ -145,7 +154,30 @@
  				this.contentContainer.addChild(new Spacer(1));
  				needsSpacer = false;
  			}
@@ -45,10 +45,13 @@
 +				getSelectionLayout: () => selection,
 +				render: (width: number) => {
 +					if (width < 5) { selection = undefined; return child.render(width); }
-+					const inner = width - 4, rule = (s: string) => theme.fg("borderMuted", s);
++					const role = title.endsWith(" · Succeeded") ? "success" : title.endsWith(" · Failed") ? "error" : title.endsWith(" · Partial") || title === "Interim result" ? "warning" : "borderMuted";
++					const paper = theme.panelFill(role, false), rim = theme.panelFill(role, true);
++					const fill = (bg: string, s: string) => bg + s.replace(/\x1b\[(?:0?|49)m/g, reset => reset + bg) + "\x1b[49m";
++					const inner = width - 4, rule = (s: string) => fill(rim, theme.fg(role, s));
 +					const label = truncateToWidth(` ${title} `, width - 3, "…");
-+					const lines = [rule("╭─") + theme.bold(theme.fg("accent", label)) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
-+						...child.render(inner).map(line => rule("│ ") + line + " ".repeat(Math.max(0,inner-visibleWidth(line))) + rule(" │")),
++					const lines = [rule("╭─") + fill(paper, theme.bold(theme.fg(role === "borderMuted" ? "text" : role, label))) + rule("─".repeat(width - 3 - visibleWidth(label)) + "╮"),
++						...child.render(inner).map(line => rule("│") + fill(paper, " " + line + " ".repeat(Math.max(0,inner-visibleWidth(line))) + " ") + rule("│")),
 +						rule("╰" + "─".repeat(width-2) + "╯")];
 +					selection = {component: child,width: inner,outerWidth: width,lines,left:2,top:1,bottom:1};
 +					return lines;
@@ -81,16 +84,18 @@
  		this.chatContainer.clear();
  		this.messageComponents = new WeakMap();
  		this.historyTools.clear();
-@@ -4242,6 +4245,16 @@
+@@ -4242,6 +4245,18 @@
  				break;
  			}
  			case "custom": {
 +				if (message.customType === "pi-custom:work-result") {
-+					const mark = message.details as {entryId?: string; kind?: string} | undefined;
++					const mark = message.details as {entryId?: string; kind?: string; assessment?: string} | undefined;
 +					const entry = mark?.entryId && this.sessionManager.getEntry(mark.entryId);
 +					const reply = entry && entry.type === "message" ? this.messageComponents.get(entry.message) : undefined;
 +					if (reply instanceof AssistantMessageComponent) {
-+						reply.setWorkResult(mark?.kind === "interim" ? "Interim result" : mark?.kind === "update" ? "Result update" : "Result");
++						const title = mark?.kind === "interim" ? "Interim result" : mark?.kind === "update" ? "Result update" : "Result";
++						const verdict = mark?.assessment;
++						reply.setWorkResult(verdict && ["Succeeded", "Partial", "Failed"].includes(verdict) ? `${title} · ${verdict}` : title);
 +						if (this.renderer instanceof TuiAltScreen) this.renderer.setResultTarget(reply);
 +						return;
 +					}
@@ -447,3 +452,40 @@
 +		return { id: data[0], header: data[1], info: data[2], fence: data[3], gutter: data[4] };
 +	}
 +}
+--- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
++++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
+@@ -273,6 +273,13 @@
+ 			this.resolvedColors = { terminal, colors: Object.freeze(colors as Record<ThemeToken, Color>) };
+ 		}
+ 		return this.resolvedColors.colors;
++	}
++
++	/** Quiet body and rim on the terminal's own background, in its current color mode. */
++	panelFill(role: ThemeColor, rim: boolean): string {
++		const rgb = terminalColors.background;
++		const base = rgb ? rgbColor(rgb.r, rgb.g, rgb.b) : GUESSED_DEFAULT_COLORS[this.appearance].background;
++		return backgroundAnsi(mixColors(base, this.colors[role], rim ? 0.14 : 0.105, "srgb"), this.mode);
+ 	}
+ 
+ 	style(text: string, options: ThemeStyle): string {
+--- a/packages/tui/src/components/settings-list.ts
++++ b/packages/tui/src/components/settings-list.ts
+@@ -322,14 +322,9 @@
+ 
+ 	private addHintLine(lines: string[], width: number): void {
+ 		const kb = getKeybindings();
+-		const confirm = [...kb.getKeys("tui.select.confirm"), "space"].join("/");
+-		const keysHint = `${confirm} to change · ${kb.getKeys("tui.select.cancel").join("/")} to cancel`;
+-		lines.push("");
+-		lines.push(
+-			truncateToWidth(
+-				this.theme.hint(this.searchEnabled ? `  Type to search · ${keysHint}` : `  ${keysHint}`),
+-				width,
+-			),
+-		);
++		const names: Record<string, string> = { enter: "Enter", escape: "Esc", up: "↑", down: "↓" };
++		const key = (id: Parameters<typeof kb.getKeys>[0]) => kb.getKeys(id).map(k => names[k] ?? k).join("/");
++		const parts = [`${key("tui.select.confirm")} Change value`, `${key("tui.select.up")}/${key("tui.select.down")} Select setting`, ...(this.searchEnabled ? ["Type to filter"] : []), `${key("tui.select.cancel")} Close`];
++		lines.push("", ...wrapTextWithAnsi(this.theme.hint(parts.join(" · ")), Math.max(1, width)));
+ 	}
+ }
