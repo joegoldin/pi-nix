@@ -51,8 +51,18 @@ That runs upstream's `packages.default`, which is the npm build. The Home
 Manager and NixOS modules default to the Bun build instead; `nix run
 github:joegoldin/pi-nix#coding-agent-bun` runs the same binary they install.
 
-In fullscreen Pi, Ctrl-click a `file:///` link to open the file or folder on
-Pi’s machine. On Linux, Pi uses `xdg-open` and your desktop’s associated apps.
+## Using fullscreen Pi
+
+With `custom.enable`, press `?` at an empty prompt for shortcuts and `V` in
+the guide for the visual key. Use `/jobs` to inspect a background job’s log
+without rerunning it, or `/result` to jump to the latest saved Result.
+A Shell box grows as output arrives. Ordinary reply text streams without a
+box; only a reply marked as a Result gets the Result outline. See the
+[interface guide](docs/INTERFACE.md) for panel colors, verdicts, and controls.
+
+Click a `file:///` link in fullscreen Pi to open the file or folder on Pi’s
+machine. In Rune, use a plain click: Ctrl-click is handled by Rune and does
+not open local file links. On Linux, Pi uses `xdg-open`.
 If an interactive terminal has no display variables (for example, a Rex pane
 created before desktop login), Pi recovers only display, Xauthority and desktop
 session variables from your systemd user manager. Both Pi’s opener and shell
