@@ -29,11 +29,14 @@ def wrap(text, width):
 
 def draw_panel(panel, width, palette, tick=0):
     title, tone, shape, live, body = panel
+    attention = title in {'Goal waiting for your action', 'Approval needed', 'Review d1'} or title.startswith('Question ·')
+    if attention:
+        tone = 'warn'
     bg, fg, accent = palette['bg'], palette['fg'], palette[tone]
-    strong = shape == 'result'
+    strong = shape == 'result' or attention
     plain = shape == 'plain'
-    verdict = strong and tone in ('ok', 'bad')
-    amount = 0 if plain else .105 if strong else .075
+    verdict = shape == 'result' and tone in ('ok', 'bad')
+    amount = 0 if plain else .105
     fill = mix(bg, accent, amount)
     while contrast(fill, fg) < 4.5 and amount > 0:
         amount = max(0, amount - .04)
@@ -50,14 +53,14 @@ def draw_panel(panel, width, palette, tick=0):
     def paint(value, color, bold=False):
         return rgb(color) + (ESC + '[1m' if bold else ESC + '[22m') + value
     paper = rgb(fill, True)
-    band = rgb(mix(bg, accent, .14), True) if strong else paper
+    band = rgb(mix(bg, accent, .14), True) if not plain else paper
     tl, h, tr, v, bl, br = '╭─╮│╰╯'
     space = width - (0 if plain else 5) - (2 if live else 0)
     text = title if len(title) <= space else title[:space-1].rstrip() + '…'
     if live:
         phase = tick % (len(text)+6)
-        label = paint('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[phase % 10]+' ', roles['accent']) + ''.join(
-            paint(ch, roles['accent'] if abs(i-phase+3)<3 else roles['muted'], i==phase-3) for i,ch in enumerate(text))
+        label = paint('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[phase % 10]+' ', roles['accent'], not plain) + ''.join(
+            paint(ch, roles['accent'] if abs(i-phase+3)<3 else roles['muted'], not plain or i==phase-3) for i,ch in enumerate(text))
     else:
         label = paint(text, roles[tone], True)
     n = len(text) + (2 if live else 0)
