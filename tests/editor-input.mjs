@@ -111,6 +111,14 @@ for (const Tui of [TuiMainScreen, TuiAltScreen]) {
   assert.equal(editor.inputs.length, before, "the guide trigger is not inserted");
   const firstPage = guide.render(90);
   assert.match(firstPage.join("\n"), /Message another session/, "extension keys are visible on the first page");
+  assert.match(stripTerminalSequences(firstPage.at(-2)), /V Visual key/);
+  tui.handleTerminalInput("v");
+  const keyPage = guide.render(78).map(stripTerminalSequences).join("\n");
+  assert.match(keyPage, /Panel colors/);
+  assert.match(keyPage, /spinner/);
+  assert.match(keyPage, /V Shortcuts/);
+  tui.handleTerminalInput("v");
+  assert.deepEqual(guide.render(90), firstPage);
   assert(firstPage.length <= tui.terminal.rows - 2);
   assert.match(stripTerminalSequences(firstPage[0]), /^╭.*╮$/, "help has a closed top border");
   assert.match(stripTerminalSequences(firstPage.at(-1)), /^╰.*╯$/, "help has a closed bottom border");

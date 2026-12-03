@@ -7,6 +7,16 @@ completer.
 
 ## Features
 
+Press `?` in an empty prompt for the keyboard guide. Inside it, `v` switches
+between shortcuts and the visual key (panel colors, Result borders, and activity
+indicators). A literal `?` in a draft stays text. The first interactive launch
+of a new Pi version, packaged runtime, or pi-custom build shows this hint once;
+print and RPC runs neither show it nor mark it seen.
+
+From the pi-nix checkout, run `python3 scripts/ui-lookbook/lookbook.py` for the
+offline design atlas. Left/right changes domain, up/down scrolls, `i` opens the
+index, and `t` changes palette. Examples are fixtures, not live Pi actions.
+
 - **Tool cards.** Each tool call is drawn as one Claude Code-style card, a
   header naming the call with the result hanging off a `⎿` elbow, folded after a
   few rows behind `… +N lines (click or ctrl+o)`. An expanded card sits on a

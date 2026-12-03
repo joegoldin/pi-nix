@@ -60,7 +60,7 @@ index 215b5ec..ca6d1ad 100644
  **Extensions**
  | Key | Action |
  |-----|--------|
-@@ -7234,10 +7240,62 @@ export class InteractiveMode {
+@@ -7234,10 +7240,73 @@ export class InteractiveMode {
  			for (const [key, shortcut] of shortcuts) {
  				const description = shortcut.description ?? shortcut.extensionPath;
  				const keyDisplay = formatKeyText(key, { capitalize: true });
@@ -74,13 +74,21 @@ index 215b5ec..ca6d1ad 100644
 +
 +	private showShortcutGuide(): void {
 +		const markdown = new Markdown(this.getHotkeysMarkdown(), 1, 0, this.getMarkdownThemeWithSettings());
++		const visualKey = new Markdown([
++			"**Panel colors**", "Green: verified success. Red: failed or blocked. Amber: needs attention or is only partially verified.",
++			"Teal: work in progress. Blue: actions and choices. Violet: context and references. Neutral: ordinary content.",
++			"**Reading Results**", "Read the verdict on the request, not just the last tool exit. A rounded tinted rim and bold title distinguish a Result; the body stays quiet.",
++			"A spinner and moving title highlight mean work is active. A saved interim report or a wait for your input does not imply anything is running.",
++			"Color names describe roles, not fixed hues. Your theme supplies the palette; labels and symbols still carry meaning.",
++		].join("\n\n"), 1, 0, this.getMarkdownThemeWithSettings());
++		let visual = false;
 +		let top = 0;
 +		let maximum = 0;
 +		let page = 1;
 +		const overlay = this.ui.showOverlay({
 +			render: (width: number) => {
 +				const inner = Math.max(1, width - 4);
-+				const rows = markdown.render(inner);
++				const rows = (visual ? visualKey : markdown).render(inner);
 +				page = Math.max(1, this.ui.terminal.rows - 7);
 +				maximum = Math.max(0, rows.length - page);
 +				top = Math.min(top, maximum);
@@ -89,15 +97,15 @@ index 215b5ec..ca6d1ad 100644
 +					const fitted = TuiLayouts.truncateToWidth(line, inner);
 +					return rule("│ ") + fitted + " ".repeat(Math.max(0, inner - visibleWidth(fitted))) + rule(" │");
 +				};
-+				const title = TuiLayouts.truncateToWidth(" Keyboard shortcuts ", Math.max(0, width - 3));
++				const title = TuiLayouts.truncateToWidth(visual ? " Visual key " : " Keyboard shortcuts ", Math.max(0, width - 3));
 +				return [
 +					rule("╭─") + theme.bold(theme.fg("accent", title)) + rule("─".repeat(Math.max(0, width - 3 - visibleWidth(title))) + "╮"),
 +					...rows.slice(top, top + page).map(frame),
-+					frame(theme.fg("muted", `↑↓ PgUp/PgDn · ${top + 1}–${Math.min(rows.length, top + page)}/${rows.length} · Esc closes`)),
++					frame(theme.fg("muted", `V ${visual ? "Shortcuts" : "Visual key"} · ↑↓ PgUp/PgDn · ${top + 1}–${Math.min(rows.length, top + page)}/${rows.length} · Esc closes`)),
 +					rule("╰" + "─".repeat(Math.max(0, width - 2)) + "╯"),
 +				];
 +			},
-+			invalidate: () => markdown.invalidate(),
++			invalidate: () => { markdown.invalidate(); visualKey.invalidate(); },
 +			handleMouse: (event: TuiLayouts.TuiMouseEvent) => {
 +				if (event.type !== "wheel") return undefined;
 +				top = Math.max(0, Math.min(maximum, top + (event.wheelDelta ?? 0)));
@@ -106,6 +114,9 @@ index 215b5ec..ca6d1ad 100644
 +			},
 +			handleInput: (data: string) => {
 +				if (matchesKey(data, "escape") || matchesKey(data, "enter")) overlay.hide();
++				else if (matchesKey(data, "v")) {
++					visual = !visual; top = 0;
++				}
 +				else if (matchesKey(data, "up")) top = Math.max(0, top - 1);
 +				else if (matchesKey(data, "down")) top = Math.min(maximum, top + 1);
 +				else if (matchesKey(data, "pageUp")) top = Math.max(0, top - page);

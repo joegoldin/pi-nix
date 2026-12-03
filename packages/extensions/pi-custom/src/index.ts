@@ -18,6 +18,7 @@ import extras from "./extras/index.ts";
 import intercom from "./intercom/index.ts";
 import tools from "./tools/index.ts";
 import ui from "./ui/index.ts";
+import { registerGuideHint } from "./guide-hint.ts";
 import { registerRexContext } from "./rex.ts";
 
 export default function piCustom(pi: Parameters<typeof ui>[0]): void {
@@ -26,4 +27,5 @@ export default function piCustom(pi: Parameters<typeof ui>[0]): void {
 	const activity = tools(pi);
 	intercom(pi, activity.exitBlockers);
 	registerRexContext(pi);
+	registerGuideHint(pi);
 }
