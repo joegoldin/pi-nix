@@ -430,3 +430,115 @@ new file mode 100644
 +		tui.stop();
 +	}
 +});
+--- a/packages/tui/src/keybindings.ts
++++ b/packages/tui/src/keybindings.ts
+@@ -50,6 +50,7 @@
+ 	"tui.altScreen.lineDown": true;
+ 	"tui.altScreen.previousPrompt": true;
+ 	"tui.altScreen.nextPrompt": true;
++	"tui.altScreen.lastUserPrompt": true;
+ 	"tui.altScreen.search": true;
+ 	"tui.altScreen.searchNext": true;
+ 	"tui.altScreen.searchPrevious": true;
+@@ -188,6 +189,10 @@
+ 	"tui.altScreen.nextPrompt": {
+ 		defaultKeys: ["ctrl+shift+down", "ctrl+down"],
+ 		description: "Jump to next semantic prompt",
++	},
++	"tui.altScreen.lastUserPrompt": {
++		defaultKeys: [],
++		description: "Jump to the latest user prompt",
+ 	},
+ 	"tui.altScreen.search": {
+ 		defaultKeys: "ctrl+shift+f",
+--- a/packages/tui/src/tui-alt-screen.ts
++++ b/packages/tui/src/tui-alt-screen.ts
+@@ -543,6 +543,16 @@
+ 		}
+ 	}
+ 
++	private scrollToLastUserPrompt(): void {
++		if (!this.currentLayout) return;
++		const scrollView = this.getPrimaryScrollView();
++		const lines = getScrollViewBox(this.currentLayout, scrollView)?.scrollContentLines;
++		const row = lines?.findLastIndex((line) => OSC133_USER_START.test(line)) ?? -1;
++		if (row < 0) return;
++		scrollView.scrollTo(row, { disableFollow: true });
++		this.requestViewRender();
++	}
++
+ 	private toggleSearch(): void {
+ 		if (this.activeSearch) {
+ 			this.closeSearch();
+@@ -800,6 +810,10 @@
+ 		}
+ 		if (keybindings.matches(data, "tui.altScreen.lineDown")) {
+ 			if (!isRelease) this.scrollBy(1);
++			return { consume: true };
++		}
++		if (keybindings.matches(data, "tui.altScreen.lastUserPrompt")) {
++			if (!isRelease) this.scrollToLastUserPrompt();
+ 			return { consume: true };
+ 		}
+ 		if (keybindings.matches(data, "tui.altScreen.previousPrompt")) {
+--- a/packages/tui/test/jump-to-last-user.test.ts
++++ b/packages/tui/test/jump-to-last-user.test.ts
+@@ -2,11 +2,58 @@
+ import { it } from "node:test";
+ import { ScrollView } from "../src/components/scroll-view.ts";
+ import { Text } from "../src/components/text.ts";
++import { getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS } from "../src/keybindings.ts";
+ import { TuiAltScreen } from "../src/tui-alt-screen.ts";
+ import { VirtualTerminal } from "./virtual-terminal.ts";
+ 
+ const prompt = "\x1b]133;A;pi=user\x07";
+ const label = " Jump to last user message ";
++
++it("uses configured last-user and bottom shortcuts without replacing adjacent prompt navigation", async () => {
++	const original = getKeybindings();
++	const terminal = new VirtualTerminal(60, 6);
++	const tui = new TuiAltScreen(terminal);
++	const lines = [
++		`${prompt}first user`,
++		"\x1b]133;A\x07old answer",
++		`${prompt}last user`,
++		"\x1b]133;A\x07assistant reply",
++		...Array.from({ length: 20 }, (_, i) => `answer ${i}`),
++	];
++	const transcript = new ScrollView(new Text(lines.join("\n"), 0, 0), { follow: "end", primary: true });
++	tui.setLayoutRoot(transcript);
++	setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, {
++		"tui.altScreen.previousPrompt": "ctrl+up",
++		"tui.altScreen.nextPrompt": "ctrl+down",
++		"tui.altScreen.lastUserPrompt": "ctrl+shift+up",
++		"tui.altScreen.bottom": "ctrl+shift+down",
++	}));
++	try {
++		tui.start();
++		await terminal.waitForRender();
++		const bottom = transcript.scrollTop;
++		terminal.sendInput("\x1b[1;5A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 3);
++		terminal.sendInput("\x1b[1;5A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 2);
++		terminal.sendInput("\x1b[1;5B");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 3);
++		terminal.sendInput("\x1b[1;6A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 2);
++		assert.equal(transcript.isFollowingEnd, false);
++		terminal.sendInput("\x1b[1;6B");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, bottom);
++		assert.equal(transcript.isFollowingEnd, true);
++	} finally {
++		tui.stop();
++		setKeybindings(original);
++	}
++});
+ 
+ it("jumps to the most recent user prompt, not the first, without following new output", async () => {
+ 	const terminal = new VirtualTerminal(60, 6);
