@@ -1,0 +1,112 @@
+diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -695,6 +695,7 @@
+ 
+ 	// Header container that holds the built-in or custom header
+ 	private headerContainer: Container;
++	private stopStartupAnimation?: () => void;
+ 
+ 	// Built-in header (logo + keybinding hints + changelog)
+ 	private builtInHeader: Component | undefined = undefined;
+@@ -1036,6 +1037,7 @@
+ 		const previousUi = this.renderer;
+ 		if (mode === previousUi.mode) return true;
+ 		if (previousUi.hasOverlayEntries) return false;
++		this.stopStartupAnimation?.();
+ 
+ 		const components = [...previousUi.children];
+ 		const focus = previousUi.getFocusedComponent();
+@@ -1136,8 +1138,58 @@
+ 		// An external SIGTSTP (kill -TSTP) restores the terminal like Ctrl+Z (#12272).
+ 		this.ui.setSuspendSignalHandler(() => this.handleCtrlZ());
+ 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
+-		this.ui.start();
+-		this.isInitialized = true;
++		this.startStartupAnimation();
++		try {
++			this.ui.start();
++			this.isInitialized = true;
++			await this.initializeStartupContent();
++		} finally {
++			this.stopStartupAnimation?.();
++		}
++
++		// Flush the completed startup state before loading the remaining syntax grammars.
++		this.ui.renderNow();
++		void loadAllHighlightLanguages().then(() => {
++			if (!this.isInitialized) return;
++			this.ui.invalidate();
++			this.ui.requestRender();
++		});
++	}
++
++	private startStartupAnimation(): void {
++		const renderer = this.renderer;
++		const normalLayout = this.fullscreenLayoutRoot;
++		if (!TuiLayouts.isViewportTUI(renderer) || !normalLayout) return;
++
++		const frames = ["✦··", "·✦·", "··✦", "·✦·"];
++		let frame = 0;
++		const splash: Component = {
++			invalidate() {},
++			render(width) {
++				const stars = frames[frame]!;
++				const label = "Waking up Pi…";
++				const text = width >= visibleWidth(stars) + 1 + visibleWidth(label)
++					? `${theme.fg("accent", stars)} ${theme.fg("muted", label)}`
++					: theme.fg("accent", width >= visibleWidth(stars) ? stars : "✦");
++				const row = Math.max(0, Math.floor((renderer.terminal.rows - 1) / 2));
++				const column = Math.max(0, Math.floor((width - visibleWidth(text)) / 2));
++				return [...Array<string>(row).fill(""), " ".repeat(column) + text];
++			},
++		};
++		// Keep the real layout mounted in memory so extensions can prepare it behind the splash.
++		renderer.setLayoutRoot(splash);
++		const animation = setInterval(() => {
++			frame = (frame + 1) % frames.length;
++			renderer.requestRender();
++		}, 140);
++		this.stopStartupAnimation = () => {
++			this.stopStartupAnimation = undefined;
++			clearInterval(animation);
++			renderer.setLayoutRoot(normalLayout);
++		};
++	}
++
++	private async initializeStartupContent(): Promise<void> {
+ 		this.programStatus.report();
+ 		this.programResume?.report();
+ 		this.ensurePngTranscoder();
+@@ -1259,14 +1311,6 @@
+ 
+ 		// Initialize available provider count for footer display
+ 		await this.updateAvailableProviderCount();
+-
+-		// Flush the completed startup state before loading the remaining syntax grammars.
+-		this.ui.renderNow();
+-		void loadAllHighlightLanguages().then(() => {
+-			if (!this.isInitialized) return;
+-			this.ui.invalidate();
+-			this.ui.requestRender();
+-		});
+ 	}
+ 
+ 	/**
+@@ -2920,6 +2964,8 @@
+ 	 * and dialogs opened from inside another dialog (for example a confirm from a custom component) work.
+ 	 */
+ 	private pushExtensionDialog(component: ExtensionDialogComponent, blocked?: BlockedStatus): void {
++		// An editor-slot dialog must be visible before its startup handler can continue.
++		this.stopStartupAnimation?.();
+ 		this.disposeActiveSelector();
+ 		this.extensionDialogs.push({ component, blocked });
+ 		this.showTopExtensionDialog();
+@@ -7376,6 +7422,7 @@
+ 	}
+ 
+ 	stop(fullscreenExitOutput = this.settingsManager.getFullscreenExitOutput()): void {
++		this.stopStartupAnimation?.();
+ 		this.disposeActiveSelector();
+ 		if (this.settingsManager.getShowTerminalProgress()) {
+ 			this.ui.terminal.setProgress(false);

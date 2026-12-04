@@ -20,6 +20,7 @@ in
   selection-copy = import ./selection-copy-test.nix args;
   relative-markdown-links = import ./relative-markdown-links-test.nix args;
   program-status = import ./program-status-test.nix args;
+  startup-animation = import ./startup-animation-test.nix args;
   terminal-notifications = import ./terminal-notifications-test.nix args;
   sidebar = import ./sidebar-test.nix args;
   extension-dialogs = import ./extension-dialogs-test.nix args;

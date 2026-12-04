@@ -94,6 +94,7 @@
               ./coding-agent/selection-copy.patch
               ./coding-agent/shell-card-frame.patch
               ./coding-agent/transcript-result.patch
+              ./coding-agent/startup-animation.patch
               ./coding-agent/runtime-dependencies.patch
             ];
           };
