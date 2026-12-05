@@ -44,7 +44,7 @@ function reviewText(ready: TaskSnapshot[], running: TaskSnapshot[], interim?: In
 	return [instruction, ...ready.map(formatNotification), ...(running.length ? ["Still running:", ...running.map(job => `- ${oneLine(job.name)} (${job.id})`)] : [])].join("\n\n");
 }
 
-export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, waitMs = WAIT_MS): WorkResultJobs & { summaryStart(): number | false | undefined } {
+export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, waitMs = WAIT_MS, onResult?: (id: string, ctx: ExtensionContext) => Promise<void>): WorkResultJobs & { summaryStart(): number | false | undefined } {
 	// Ownership survives a branch change or "show now" until the job exits,
 	// so its receipt cannot restart a work session that was already closed.
 	const owned = new Set<string>();
@@ -263,6 +263,7 @@ export function registerWorkResult(pi: ExtensionAPI, goalActive: () => boolean, 
 		} else {
 			reset();
 		}
+		if (entryId) return onResult?.(entryId, ctx);
 	});
 	pi.on("ui_prompt_start", () => { prompting = true; refresh(); });
 	pi.on("ui_prompt_end", () => { prompting = false; refresh(); });

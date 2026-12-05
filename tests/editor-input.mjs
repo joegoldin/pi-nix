@@ -151,3 +151,23 @@ for (const Tui of [TuiMainScreen, TuiAltScreen]) {
   tui.stop();
 }
 console.log("editor input: focus, overlays, raw modal priority, replacement, consumption, transforms and cleanup passed in both TUI modes");
+
+// The projected document is not the transcript writer, composer, or dialog stack.
+{
+  const { Container, Text } = await load("@earendil-works/pi-tui/dist/index.js");
+  const normal = new Container();
+  const evidence = new Text("Full evidence", 0, 0);
+  normal.addChild(evidence);
+  const mode = Object.assign(Object.create(proto), {
+    documentContainer: new Container(), chatContainer: normal, headerContainer: new Container(),
+    loadedResourcesContainer: new Container(), ui: { requestRender() {} },
+    editor: { draft: "unsent" }, extensionDialogs: [{ title: "Allow this exact action?" }],
+  });
+  mode.setChatProjection(() => new Text("Thinking…", 0, 0));
+  normal.addChild(new Text("New tool receipt", 0, 0));
+  assert.deepEqual(mode.documentContainer.render(20).map(s => s.trim()), ["Thinking…"]);
+  assert.equal(mode.extensionDialogs[0].title, "Allow this exact action?");
+  mode.setChatProjection();
+  assert.deepEqual(mode.documentContainer.render(20).map(s => s.trim()), ["Full evidence", "New tool receipt"]);
+  assert.equal(mode.editor.draft, "unsent");
+}

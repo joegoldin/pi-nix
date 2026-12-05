@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Exercise the shipped fullscreen runtime, not a string-width approximation.
+set -euo pipefail
+pi=$1
+chat=$2
+work=$(mktemp -d)
+socket="$work/tmux"
+cleanup() { tmux -S "$socket" kill-server 2>/dev/null || :; rm -rf "$work"; }
+trap cleanup EXIT
+export HOME="$work/home" PI_CODING_AGENT_DIR="$work/agent" PI_OFFLINE=1
+mkdir -p "$HOME" "$PI_CODING_AGENT_DIR"
+printf '%s\n' '{"chatView":"chat","quietStartup":true}' > "$PI_CODING_AGENT_DIR/settings.json"
+# A provider without host credentials keeps Pi's long onboarding notice out of the viewport.
+cat > "$PI_CODING_AGENT_DIR/models.json" <<'JSON'
+{"providers":{"fixture":{"api":"anthropic-messages","baseUrl":"http://127.0.0.1:1","apiKey":"fixture-only","models":[{"id":"fixture","name":"Fixture"}]}}}
+JSON
+printf 'import { registerChatView } from "%s/chat-session.ts"; export default pi => { registerChatView(pi); pi.registerCommand("chatquestion", { description:"Fixture", async handler(_, ctx) { await ctx.ui.confirm("Review request", "Allow this exact action?"); } }); };\n' "$chat" > "$work/extension.ts"
+cat > "$work/sample.jsonl" <<'JSON'
+{"type":"session","version":3,"id":"17a16803-7d14-4ece-b3a7-572b586b52de","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}
+{"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
+{"type":"message","id":"reply","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"text","text":"Original evidence."}],"stopReason":"stop","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
+{"type":"custom_message","id":"mark","parentId":"reply","timestamp":"2026-01-01T00:00:03Z","customType":"pi-custom:work-result","content":"Result","display":true,"details":{"entryId":"reply"}}
+{"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.","tokens":10,"elapsedMs":8,"fallback":false}}}
+JSON
+cd "$work"
+tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
+screen() { tmux -S "$socket" capture-pane -t test -p; }
+wait_for() {
+  for ((i=0; i<100; i++)); do
+    if [[ ${2:-visible} = hidden ]]; then
+      if ! screen | grep -Fq "$1"; then return; fi
+    elif screen | grep -Fq "$1"; then return; fi
+    sleep 0.1
+  done
+  screen >&2; echo "Missing screen text: $1" >&2; return 1
+}
+wait_for 'Delivery unknown.'
+! screen | grep -Fq 'Original evidence.' || exit 1
+tmux -S "$socket" send-keys -t test -l /chatquestion
+tmux -S "$socket" send-keys -t test Enter
+wait_for 'Review request'
+tmux -S "$socket" send-keys -t test Escape
+wait_for 'Review request' hidden
+wait_for 'Delivery unknown.'
+tmux -S "$socket" send-keys -t test -l /chat
+tmux -S "$socket" send-keys -t test Enter
+wait_for 'Original evidence.'
+! screen | grep -Fq 'Delivery unknown.' || exit 1
+printf '32×24 packaged Pi: committed reply, native confirmation and full evidence verified offline.\n'

@@ -76,6 +76,13 @@ let
   # ── unset ────────────────────────────────────────────────────────────────
   bare = evalPi { };
 
+  chatProfile = evalPi {
+    pi.coding-agent = {
+      chatView = "chat";
+      chatShortcut = "alt+x";
+    };
+  };
+
   cacheOverrides = evalPi {
     pi.coding-agent.settings = {
       showCacheMissNotices = false;
@@ -406,6 +413,8 @@ assert
 assert flagValues withExts.finalArgs "--skill" == [ "/nix/store/fake-a/skills" ];
 assert flagValues withExts.finalArgs "--prompt-template" == [ "/nix/store/fake-b/prompts" ];
 # settings are deep-merged, so two extensions can contribute to one subtree.
+assert !(bare.settings ? chatView) && !(bare.settings ? chatShortcut);
+assert chatProfile.settings.chatView == "chat" && chatProfile.settings.chatShortcut == "alt+x";
 assert bare.settings.showCacheMissNotices;
 assert bare.settings.cacheWarming == "idle";
 assert !cacheOverrides.settings.showCacheMissNotices;

@@ -11,7 +11,7 @@
 // pi-goal and pi-btw, keeping the tool names, parameters and result text the
 // model and recorded sessions know.
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "../ui/config.ts";
 import { registerAsk } from "./ask.ts";
 import { registerBackgroundTasks } from "./bg.ts";
@@ -20,8 +20,8 @@ import { registerGoal } from "./goal.ts";
 import { registerRunSummary } from "./turn.ts";
 import { registerWorkResult } from "./work-result.ts";
 
-export default function tools(pi: ExtensionAPI): { exitBlockers(): string[] } {
-	const workResult = registerWorkResult(pi, () => goal.active());
+export default function tools(pi: ExtensionAPI, finalizeChat: (id: string, ctx: ExtensionContext) => Promise<void>): { exitBlockers(): string[] } {
+	const workResult = registerWorkResult(pi, () => goal.active(), undefined, finalizeChat);
 	const shells = registerBackgroundTasks(pi, workResult);
 	pi.on("context_with_system", (event) => {
 		// Resuming a pre-checklist session must not revive its pruning reminders.

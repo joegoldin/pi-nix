@@ -830,6 +830,23 @@ let
 in
 {
   options = lib.setAttrByPath optionPath {
+    chatView = lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "full"
+          "chat"
+        ]
+      );
+      default = null;
+      description = "Startup transcript view. Null leaves settings.json alone; Pi defaults to full.";
+    };
+
+    chatShortcut = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Shortcut for /chat (default alt+shift+c). An empty string disables it.";
+    };
+
     systemPrompt = lib.mkOption {
       type = lib.types.nullOr (
         lib.types.either lib.types.lines (lib.types.addCheck lib.types.path builtins.isPath)
@@ -1986,6 +2003,8 @@ in
         cacheWarming = "idle";
       })
       extSettings
+      (lib.optionalAttrs (cfg.chatView != null) { inherit (cfg) chatView; })
+      (lib.optionalAttrs (cfg.chatShortcut != null) { inherit (cfg) chatShortcut; })
     ];
   };
 }

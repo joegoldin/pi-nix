@@ -19,3 +19,13 @@ const reserved = { ...bindings, "app.model.select": "ctrl+p" };
 assert(!runner.getShortcuts(reserved).has("ctrl+p"), "A real editor-global conflict must still block the extension");
 assert(runner.getShortcutDiagnostics().length > 0);
 console.log("Picker-only Ctrl+P coexistence and editor-global conflict protection passed");
+
+const chat = { ...shortcut, description: "Toggle chat view", ifAvailable: true };
+const other = { ...shortcut, extensionPath: "another extension" };
+for (const order of [[chat, other], [other, chat]]) {
+  runner.extensions = order.map(binding => ({ shortcuts: new Map([["alt+x", binding]]) }));
+  assert.equal(runner.getShortcuts({}).get("alt+x"), other, "Chat cannot take another extension's shortcut");
+}
+runner.extensions = [{ shortcuts: new Map([["alt+x", chat]]) }];
+assert.equal(runner.getShortcuts({ "app.model.select": "alt+x" }).size, 0);
+assert.equal(runner.getShortcuts({}).get("alt+x"), chat);
