@@ -583,6 +583,20 @@ Share a checklist by file path rather than mirroring it between sessions. The co
 [peer-session skill changes](https://github.com/joegoldin/agent-skills/pull/9)
 cover bounded assignments, terminal identity, recovery and integration.
 
+For a task you want to delegate, enter `/worker-task` **in the parent** and
+write the self-contained work order once in the editor. Name the worktrees,
+allowed changes and limits (for example, local commits but no push). The
+parent uses `prepare_worker` for each assignment and launches the returned
+`argv` in the returned `cwd` in an authorized pane. This is a fresh local Pi
+session, not a fork of the entire chat. Its first Auto Mode review already
+sees your work order and the narrower assignment; it does not copy an approval
+ledger, reuse a classifier verdict, or make a speculative model request.
+Ordinary peer messages do not acquire this authority.
+
+A new user message or questionnaire answer invalidates preparation of more
+workers from that order. A prepared session is a snapshot, not a live grant:
+stop or update already launched workers directly when changing their task.
+
 Intercom's `complete` action reports results and can ask the peer's local user
 whether to quit. Explicitly authorized disposable peers can use the one-shot
 `--peer-auto-exit` launch flag. Pane cleanup remains a separate, user-authorized
