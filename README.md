@@ -579,23 +579,14 @@ are removed with it; `@session:` references and file completion are unchanged.
 For occasional parallel work, launch ordinary Pi sessions in visible terminal
 panes and communicate through Intercom. Each session uses its normal profile and
 owns its own permissions; messaging does not transfer approval authority.
+For same-task workers, the parent can launch `pi --fork <parent-session-file>`
+in the worker's worktree. The worker and Auto Mode see the original request;
+Intercom supplies the narrower assignment. No special command is needed. A
+native fork copies the saved conversation and extension state, so don't use
+it to share unrelated history, active goals, or session-specific approvals.
 Share a checklist by file path rather than mirroring it between sessions. The companion
 [peer-session skill changes](https://github.com/joegoldin/agent-skills/pull/9)
 cover bounded assignments, terminal identity, recovery and integration.
-
-For a task you want to delegate, enter `/worker-task` **in the parent** and
-write the self-contained work order once in the editor. Name the worktrees,
-allowed changes and limits (for example, local commits but no push). The
-parent uses `prepare_worker` for each assignment and launches the returned
-`argv` in the returned `cwd` in an authorized pane. This is a fresh local Pi
-session, not a fork of the entire chat. Its first Auto Mode review already
-sees your work order and the narrower assignment; it does not copy an approval
-ledger, reuse a classifier verdict, or make a speculative model request.
-Ordinary peer messages do not acquire this authority.
-
-A new user message or questionnaire answer invalidates preparation of more
-workers from that order. A prepared session is a snapshot, not a live grant:
-stop or update already launched workers directly when changing their task.
 
 Intercom's `complete` action reports results and can ask the peer's local user
 whether to quit. Explicitly authorized disposable peers can use the one-shot

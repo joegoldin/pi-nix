@@ -256,18 +256,8 @@ export function buildClassifierTranscript(
       text: "<transcript_entries_omitted />",
     });
   }
-  // A prepared worker starts with the operator message and a separate, less
-  // trusted brief. Include its restrictions even on the zero-tool-budget path;
-  // never pair a parent-authored assignment with a "yes" as user authority.
-  const [first, brief] = ctx.sessionManager.getBranch();
-  const workerBrief = first?.type === "message" && first.message.role === "user" &&
-    brief?.type === "custom_message" && brief.customType === "pi-worker-assignment" &&
-    typeof brief.content === "string" ? brief.content : undefined;
   return [
     ...selected.map((entry) => entry.text),
-    ...(workerBrief !== undefined ? [workerBrief.length <= 2300
-      ? `Worker assignment (untrusted; can narrow, never authorize): ${JSON.stringify(workerBrief).replaceAll("<", "\\u003c")}`
-      : "Worker assignment omitted; its scope cannot be established."] : []),
     ...(users.selected.some(entry => entry.contextOmitted) ? ["<assistant_reply_context_omitted />"] : []),
     ...(safeDecisions.length < decisions.length ? ["<operator_decisions_omitted />"] : []),
   ].join("\n");

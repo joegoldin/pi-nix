@@ -19,7 +19,6 @@ import { loadConfig } from "./config.ts";
 import { type InboundDetails, messageComponent } from "./render.ts";
 import { Intercom, type ToolResult } from "./runtime.ts";
 import { registerIntercomTool } from "./tool.ts";
-import { registerWorkerTask } from "./worker-task.ts";
 import { resolveTarget } from "./peers.ts";
 
 function firstText(result: ToolResult): string {
@@ -49,7 +48,6 @@ export default function intercom(pi: ExtensionAPI, workBlockers: () => string[] 
 	let runtime: Intercom | null = null;
 
 	registerIntercomTool(pi, () => runtime, workBlockers);
-	registerWorkerTask(pi);
 
 	pi.registerMessageRenderer("intercom_message", (message, options, theme) => {
 		const details = message.details as InboundDetails | undefined;
