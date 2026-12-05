@@ -1,5 +1,5 @@
-import { expect, it } from "bun:test";
-import { REMOTE_REVIEW_REGISTER, RemotePermissionReview, type RemoteReviewRegistration } from "./remote-review.ts";
+import { expect, it, spyOn } from "bun:test";
+import { REMOTE_REVIEW_REGISTER, RemotePermissionReview, registerTrackedParentReview, type RemoteReviewRegistration } from "./remote-review.ts";
 
 function setup() {
 	const listeners = new Map<string, (value: unknown) => void>();
@@ -13,7 +13,7 @@ function setup() {
 	const registration: RemoteReviewRegistration = { version: 1, sessionId: session, scopeId: "attempt-one", isLive: () => live, select: (question, signal) => select(question, signal) };
 	const register = () => listeners.get(REMOTE_REVIEW_REGISTER)!(registration);
 	const ask = { toolName: "read", input: { path: "/private/result.json" }, reason: "Review original action", scope: "Read-only /private/result.json", scopeOnly: true, timeoutSeconds: 1 };
-	return {remote, ctx, ask, registration, register, asked: () => asked, request: () => request, setSession(value: string) {session = value;}, setLive(value: boolean) {live = value;}, setSelect(fn: typeof select) {select = fn;} };
+	return {remote, ctx, ask, registration, register, events: {emit: (channel: string, value: unknown) => listeners.get(channel)?.(value)}, asked: () => asked, request: () => request, setSession(value: string) {session = value;}, setLive(value: boolean) {live = value;}, setSelect(fn: typeof select) {select = fn;} };
 }
 
 it("RPC approval is unavailable without an explicitly registered live same-session provider", async () => {
@@ -62,6 +62,32 @@ it("changed arguments, session, provider lifetime or cancellation cannot accept 
 	const h = setup(), abort = new AbortController(); h.ctx.signal = abort.signal; h.register();
 	h.setSelect(async () => {abort.abort(); return "Allow the displayed session scope";});
 	expect(await h.remote.ask(h.ctx as never, h.ask)).not.toBe("allow-session");
+});
+
+it("tracked routing uses only the isolated RPC child, generation and one managed deadline", async () => {
+	const h = setup(), attempt = {child: "native-session", generation: crypto.randomUUID(), destination: "parent" as const};
+	const register = (a: Parameters<typeof registerTrackedParentReview>[2]) => registerTrackedParentReview(h.events as never, h.ctx as never, a, h.registration);
+	expect(register({...attempt, destination: "local"})).toBeUndefined();
+	expect(register({...attempt, child: "other"})).toBeUndefined();
+	expect(register({...attempt, generation: "unbound"})).toBeUndefined();
+	const dispose = register(attempt);
+	expect(dispose).toBeFunction();
+	let now = 100;
+	const clock = spyOn(performance, "now").mockImplementation(() => now);
+	try {
+		let timeoutMs: number | undefined, scopeId: string | undefined;
+		h.setSelect(async (q) => {
+			timeoutMs = q.timeoutMs; scopeId = q.scopeId;
+			now += 300_000;
+			return q.options.at(-1);
+		});
+		expect(await h.remote.ask(h.ctx as never, h.ask)).toBeUndefined();
+		expect(timeoutMs).toBe(300_000); expect(scopeId).toBe(attempt.generation);
+		h.setSelect(async (q) => new Promise<string>(resolve => { resolve("Deny"); resolve(q.options.at(-1)); }));
+		expect(await h.remote.ask(h.ctx as never, h.ask)).toBe("deny");
+		h.setSelect(async (q) => { dispose!(); return q.options.at(-1); });
+		expect(await h.remote.ask(h.ctx as never, h.ask)).toBeUndefined();
+	} finally { clock.mockRestore(); }
 });
 
 it("unresponsive providers expire and oversize actions fail without truncated reviews", async () => {

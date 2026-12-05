@@ -81,6 +81,22 @@ Messages render as a rounded box headed by the sender (ctrl+o expands).
 - `/handover [target] [next task]`: summarise this session with the current
   model, edit the summary, send it.
 - `/intercom-id`: put a snippet addressing this session into the editor.
+- `/child-open` (interactive Rex): open an ordinary, idle Pi in an unfocused
+  split in this cwd, with its own native session ID and normal permissions.
+  Give it work in the new pane or through ordinary Intercom after opening it.
+- `/child-list`: list this parent's recorded local child IDs and Rex blocks.
+  Inspect work directly in its pane. Use `/quit` **in the child** to finish;
+  Rex closes the command's disposable block on exit.
+
+Desktop tracking is observation, not control. The parent saves the launch
+receipt in its Pi session. On its next turn or tool result it checks the live
+parent and reports a disappeared block once, without asking the model to wake
+up. A timeout creating a split can leave an unconfirmed pane: inspect Rex
+before trying again. Never use the receipt to grant a review or kill a process.
+Rex API 31's `block.close` has no expected-process, focus or revision guard, so
+the desktop parent does not issue it, even after delivery of a completion.
+Run `bun tests/intercom/desktop-child-smoke.ts` with Rex and Pi installed for
+the disposable desktop check (private Unix socket; no task or model call).
 
 ## Session identity
 
@@ -113,6 +129,46 @@ its permissions, and peer-authored messages remain untrusted input.
 
 A malformed file turns intercom off and says why once, instead of failing the
 extension. `PI_INTERCOM_ASK_TIMEOUT_MS` sets how long an `ask` waits.
+
+## Tracked children (isolated controller only)
+
+`tracked-child.ts` is a controller library, not an Intercom action. Construct one
+`TrackedChildren` per single-writer, worker-inaccessible SQLite database. Its
+`ChildOwner` launches the normal worker and returns identity from the launcher,
+not environment variables, a roster entry or peer text. Do not start a worker
+with management capabilities enabled until its registration is committed. If
+reservation, registration or arming fails, the tracker calls `release(parent,
+generation)` even when the placement is invalid. The owner must revoke its own
+reservation and confirm cleanup or throw; never adopt a block by its name. There is no default owner for ordinary Rex.
+
+The controller binds `settle` and `selfClose` to the authenticated process
+channel; the `Attempt` object is an identifier, **not a credential**. Settle
+with an immutable delivery reference before accepting self-close. The owner
+must confirm delivery of that reference and compare-and-close only the still
+owned block. A separate occupant lookup followed by unconditional close is
+not safe. Unknown focus, inspection or new work vetoes self-close. If the
+adapter cannot enforce these conditions, return false and leave the pane open.
+`stop` requires the authenticated parent and confirmed process cleanup. Closing
+a pane manually says nothing about the process or a pending human review.
+
+Install `registerTrackedChildReconciliation(pi, children)` in the trusted parent
+or call `reconcile(parent)` on controller resume. Inventory is the complete
+`session.list_blocks` result from the live parent on the registered Rex server.
+No watcher runs. A missing parent or failed lookup consumes nothing. Only a
+matching close receipt establishes the cause; after a crash in the gap between
+Rex closure and receipt persistence, report `worker_pane_closed`. Durable
+`history(parent)` survives loss of the hook's transient notice. Never relaunch
+work on reconnect.
+
+For `destination: "local"`, use the child's normal interactive Pi. For
+`"parent"`, launch managed RPC and call `registerTrackedParentReview` from
+pi-permissions' `src/remote-review.ts` in the trusted child companion. Pass
+only the launcher-bound attempt and the isolated, authenticated human adapter;
+its `isLive` must invalidate on stop, lost ownership or pane closure, and its
+`select` must resolve the original question at most once. Dispose it on
+cancellation. If registration fails, do not arm managed review. The native
+child retains eligibility, original choices and ledger; tracked reviews get
+one 300-second deadline. Intercom messages are never candidate answers.
 
 ## Files
 

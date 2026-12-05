@@ -21,6 +21,7 @@ import { Intercom, type ToolResult } from "./runtime.ts";
 import { registerIntercomTool } from "./tool.ts";
 import { registerWorkerTask } from "./worker-task.ts";
 import { resolveTarget } from "./peers.ts";
+import { registerDesktopChildren } from "./desktop-child.ts";
 
 function firstText(result: ToolResult): string {
 	return result.content[0]?.text.replace(/\*\*/g, "") ?? "";
@@ -48,6 +49,7 @@ export default function intercom(pi: ExtensionAPI, workBlockers: () => string[] 
 	}
 	let runtime: Intercom | null = null;
 
+	if (process.env.REX_BLOCK) registerDesktopChildren(pi);
 	registerIntercomTool(pi, () => runtime, workBlockers);
 	registerWorkerTask(pi);
 
