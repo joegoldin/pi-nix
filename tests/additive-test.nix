@@ -38,20 +38,22 @@ let
   #   VERSION.json, bun.nix -- the Pi 1.7.0 source and generated dependencies;
   #   bun.nix also maps apps/* workspace members through workspaceSubdir.
   #   package.nix, package-bun.nix -- upstream's pi-patch hook, as upstream.
-  #   regenerate-models.nix -- upstream's version, applying pi-patch before npm ci.
+  #   aa195db refreshed the npm dependency hash and Bun fetches. sync.nix and
+  #   regenerate-models.nix apply runtime-dependencies.patch before pi-patch
+  #   so regeneration uses the same dependencies as the packaged runtime.
   #   options.nix -- retain the published launcher configuration/MCP merge wiring.
   #   runtime-check.mjs checks model-selection and package-filter glob
   #   compatibility against the minimatch that Pi ships.
   #   scan.nix -- supply zizmor's missing system AWS-LC build dependency.
   expected = {
-    "VERSION.json" = "98c5b31c821435e3877832b5eb941f2c31288d8d17f906011aff17af2b6ef59e";
-    "coding-agent/bun.nix" = "d375c63fdcfa223baea8a9b5f20cb213eb1d221f56ced53c62d59d6ef2aa832b";
+    "VERSION.json" = "a696002c1e35c97a7a9d4351c954a3bf6a0237d57b38535cd9572dba8462bc2c";
+    "coding-agent/bun.nix" = "49dab58a62309b5380b88534bd8f8b92f9da2c54e296f1c82a20996f3ff390d5";
     "coding-agent/options.nix" = "8e4d15055baf64dd62f7e5d724d1fd958eee1cbec2299f5a414a8d8fb001747a";
     "coding-agent/package-bun.nix" = "658c5e5448f36273ac49e4eba53b6269c59f4b972a24075a01e3fafc4f13c571";
     "coding-agent/package.nix" = "87e9dd8852a559c1030cf4fb749e88369741b4461ec93a84aadc650a1bff4fac";
-    "regenerate-models.nix" = "4bb61cde3414475d52c29a34b21a2a8ae5f1eaabc97f0fafc4d98c460f8b5b99";
+    "regenerate-models.nix" = "28a27aff5762b3cc3b5ac2bad0c5d7c71953be5121d5a0986430d2a2b44d8029";
     "scan.nix" = "f38a44631dd39dc4d4e2759760fa45909b5c50264b6b27b055d67d37a682d446";
-    "sync.nix" = "08cb9c7c617181d00169c2dd9a510b9077989548e9a0d9270761ba873b3c7056";
+    "sync.nix" = "e615518e47b9b50d33397b139f009131cdba359a1cb066d5abac91aa78689ac3";
   };
 
   drifted = pkgs.lib.attrNames (
