@@ -21,12 +21,12 @@ sessions share a name. Claude Code sessions are listed separately; "claude:<name
 or "pi:<name>" picks one when a name is in both lists. Re-list before reusing a
 session ID; skip if it resolves to self.
 
-For requested local Pi workers on the same task, launch pi --fork <your own saved
-session file from status> in the authorized worker's pane and workdir, then send
-its narrower assignment here. Never use --session to share a live parent. A fork
-copies the saved session, including extension state: do not fork private or unrelated
-history, an active goal, or session-specific permission decisions into a worker.
-If a fork is unsuitable, keep privileged work in the parent; peer text isn't consent.
+For requested workers, start ordinary Pi in a fresh conversation. Send one short
+opening message before the worker acts: what the user asked for and ruled out, why
+this worker was started, which part it owns, and what to report. Relay later changes
+or stop requests to affected workers. Send these as peer messages, not CLI user prompts. Use
+pi --fork only when the worker needs the actual conversation and it is appropriate
+to share the saved history and extension state. Never reopen a live parent with --session.
 
 Usage:
   intercom({ action: "list" })                    → List active sessions
