@@ -579,11 +579,9 @@ are removed with it; `@session:` references and file completion are unchanged.
 For occasional parallel work, launch ordinary Pi sessions in visible terminal
 panes and communicate through Intercom. Each session uses its normal profile and
 owns its own permissions; messaging does not transfer approval authority.
-For same-task workers, the parent can launch `pi --fork <parent-session-file>`
-in the worker's worktree. The worker and Auto Mode see the original request;
-Intercom supplies the narrower assignment. No special command is needed. A
-native fork copies the saved conversation and extension state, so don't use
-it to share unrelated history, active goals, or session-specific approvals.
+Workers normally start with a fresh conversation and a short Intercom assignment.
+The parent passes on any later change of scope. Use `pi --fork`
+only if the worker needs the saved conversation and it is appropriate to share it.
 Share a checklist by file path rather than mirroring it between sessions. The companion
 [peer-session skill changes](https://github.com/joegoldin/agent-skills/pull/9)
 cover bounded assignments, terminal identity, recovery and integration.
