@@ -951,7 +951,8 @@ export class Intercom {
 			const sessions = await client.listSessions();
 			const claude = this.claude?.address ? `registered as "${this.claude.name}" at ${this.claude.address}` : (this.claudeNote ?? "not registered");
 			const rex = sessions.find((s) => s.id === client.sessionId)?.rex ?? await this.rexLocation;
-			return text(`**Intercom Status:**\nConnected: Yes\nSession ID: ${client.sessionId}\nActive sessions: ${sessions.length}\nClaude Code: ${claude}${rex ? `\n${formatRexLocation(rex)}` : ""}`, rex ? { rex } : {});
+			const ownFile = this.ctx?.sessionManager.getSessionFile();
+			return text(`**Intercom Status:**\nConnected: Yes\nSession ID: ${client.sessionId}${ownFile ? `\nOwn Pi session file: ${ownFile}` : ""}\nActive sessions: ${sessions.length}\nClaude Code: ${claude}${rex ? `\n${formatRexLocation(rex)}` : ""}`, rex ? { rex } : {});
 		} catch (error) {
 			return fail(`Failed to get status: ${errorText(error)}`);
 		}

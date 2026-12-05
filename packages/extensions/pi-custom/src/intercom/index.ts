@@ -19,7 +19,6 @@ import { loadConfig } from "./config.ts";
 import { type InboundDetails, messageComponent } from "./render.ts";
 import { Intercom, type ToolResult } from "./runtime.ts";
 import { registerIntercomTool } from "./tool.ts";
-import { registerWorkerTask } from "./worker-task.ts";
 import { resolveTarget } from "./peers.ts";
 import { registerDesktopChildren } from "./desktop-child.ts";
 
@@ -51,7 +50,6 @@ export default function intercom(pi: ExtensionAPI, workBlockers: () => string[] 
 
 	if (process.env.REX_BLOCK) registerDesktopChildren(pi);
 	registerIntercomTool(pi, () => runtime, workBlockers);
-	registerWorkerTask(pi);
 
 	pi.registerMessageRenderer("intercom_message", (message, options, theme) => {
 		const details = message.details as InboundDetails | undefined;
