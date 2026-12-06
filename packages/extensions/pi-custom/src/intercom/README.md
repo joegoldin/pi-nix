@@ -42,7 +42,8 @@ reports the message denied, refused, expired or dropped.
 
 `intercom({ action: "complete", to, message, requestCleanup: true, quit: "ask" })`
 reports a contribution and offers a graceful quit in this peer's local UI.
-`quit` defaults to `keep`; `auto` requires the explicitly user-authorized,
+`quit` defaults to `keep` except for a tracked worker reporting to its launcher;
+that worker defaults to `auto`. `auto` requires the explicitly user-authorized,
 one-shot `--peer-auto-exit` launch flag. Completion waits for transport delivery
 and a clean, saved final reply before requesting native shutdown. New user or
 custom messages, pending work, other tools, active `/goal`, `/btw` turns,
@@ -51,9 +52,8 @@ confirmation leaves it open.
 
 The `pi-peer-completion-v1` context attachment carries the native Pi session ID,
 quit policy and a cleanup request. It is a self-report, not an integration
-verdict or user authorization. Neither this action nor graceful Pi shutdown
-closes panes or worktrees; the requester needs user consent and fresh terminal
-identity/occupant checks before terminal cleanup. The flag is registered only
+verdict or user authorization. No Intercom action deletes a pane or worktree.
+Rex removes a disposable command block when Pi itself exits. The flag is registered only
 when Intercom is enabled.
 
 ## The inbox
@@ -81,22 +81,30 @@ Messages render as a rounded box headed by the sender (ctrl+o expands).
 - `/handover [target] [next task]`: summarise this session with the current
   model, edit the summary, send it.
 - `/intercom-id`: put a snippet addressing this session into the editor.
-- `/child-open` (interactive Rex): open an ordinary, idle Pi in an unfocused
-  split in this cwd, with its own native session ID and normal permissions.
-  Give it work in the new pane or through ordinary Intercom after opening it.
-- `/child-list`: list this parent's recorded local child IDs and Rex blocks.
-  Inspect work directly in its pane. Use `/quit` **in the child** to finish;
-  Rex closes the command's disposable block on exit.
+- `/child-list`: inspect this parent's recorded local child IDs and Rex blocks.
 
-Desktop tracking is observation, not control. The parent saves the launch
-receipt in its Pi session. On its next turn or tool result it checks the live
-parent and reports a disappeared block once, without asking the model to wake
-up. A timeout creating a split can leave an unconfirmed pane: inspect Rex
-before trying again. Never use the receipt to grant a review or kill a process.
-Rex API 31's `block.close` has no expected-process, focus or revision guard, so
-the desktop parent does not issue it, even after delivery of a completion.
-Run `bun tests/intercom/desktop-child-smoke.ts` with Rex and Pi installed for
-the disposable desktop check (private Unix socket; no task or model call).
+## Disposable desktop workers
+
+Ask Pi for a worker. It calls `intercom({action: "spawn", cwd})` and sends the
+assignment to the returned full Pi ID. No slash command is needed. This is
+ordinary Pi in an unfocused Rex split, not a fork of your transcript or ledger.
+A successful `complete` to the original parent defaults to graceful exit after
+settlement. New work, an inspected (focused) pane or unknown focus keeps it
+open. Use `quit: "keep"` for failures or to leave evidence on screen.
+
+Ask the parent to stop the worker: `intercom({action: "stop", to: childId})`.
+The launcher pins the child PID reported by Rex and the live broker epoch. Only
+the launching parent holds the in-memory signing key; a fresh signed control
+is scoped to that child session, block, PID and epoch. The child aborts its own
+work and shuts down natively. The parent checks endpoint departure and actual
+block disappearance; a delivery receipt alone is not confirmation. No action
+calls `block.close`, sends terminal input or approves permissions.
+
+After reconnect or restart the parent can still report a missing pane once,
+without a watcher, but cannot adopt a replacement endpoint or recover a signing
+key from transcript data. If startup times out, inspect Rex before retrying.
+Run `bun tests/intercom/desktop-child-smoke.ts` with Rex and the Pi SDK installed
+to exercise both shutdown paths on a private Unix socket with a local test provider.
 
 ## Session identity
 

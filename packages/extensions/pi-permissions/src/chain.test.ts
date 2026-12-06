@@ -845,10 +845,12 @@ test("coordination never overrides explicit denies or permits mixed execution ar
     ["subagent", { action: "steer", id: "run", message: "deploy" }],
     ["bg_run", { command: "deploy" }],
     ["intercom", { action: "handover", to: "worker", message: "deploy" }],
+    ["intercom", { action: "spawn", cwd: "/work" }],
+    ["intercom", { action: "stop", to: "worker" }],
   ]) {
     await review.service.links.get("pi-automode")({ toolName: name, toolCall: { toolName: name, toolCallId: "mutation", input: args } }, {}, log);
   }
-  expect(review.classifierCalls()).toBe(4);
+  expect(review.classifierCalls()).toBe(6);
 });
 
 test("explicit ask rules and read-only classification settings still govern native coordination", async () => {

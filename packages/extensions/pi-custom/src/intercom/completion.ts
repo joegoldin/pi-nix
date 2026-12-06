@@ -1,4 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { OWNER, readOwner } from "./desktop-stop.ts";
+import { unfocusedWorker } from "./desktop-child.ts";
 import { reportActivity } from "../program-status.ts";
 import type { Intercom, ToolResult } from "./runtime.ts";
 
@@ -12,7 +14,7 @@ export interface CompletionRequest {
 
 /** Completion is a peer report, not an integration verdict or permission grant. */
 export function registerPeerCompletion(pi: ExtensionAPI, runtime: () => Intercom | null, workBlockers: () => string[]) {
-	let pending: { owner: string; toolCallId: string; signal?: AbortSignal; inputRevision: number } | undefined;
+	let pending: { owner: string; toolCallId: string; signal?: AbortSignal; inputRevision: number; tracked?: boolean } | undefined;
 	let autoExitUsed = false, inputRevision = 0;
 	pi.registerFlag("peer-auto-exit", {
 		type: "boolean", default: false,
@@ -38,11 +40,13 @@ export function registerPeerCompletion(pi: ExtensionAPI, runtime: () => Intercom
 		...workBlockers(),
 		...(runtime()?.exitBlockers(request.toolCallId) ?? ["Intercom session unavailable"]),
 	];
-	pi.on("agent_end", (event, ctx) => {
+	pi.on("agent_end", async (event, ctx) => {
 		const request = pending;
 		pending = undefined;
 		if (!request) return;
+		const canClose = !request.tracked || await unfocusedWorker();
 		const reasons = blockers(ctx, request);
+		if (!canClose) reasons.push("The worker is focused or Rex focus is unknown");
 		const final = event.messages.at(-1);
 		if (final?.role !== "assistant" || final.stopReason !== "stop") reasons.push("The final turn did not finish cleanly");
 		if (reasons.length) {
@@ -60,13 +64,17 @@ export function registerPeerCompletion(pi: ExtensionAPI, runtime: () => Intercom
 		const current = runtime();
 		if (!current) return fail("Intercom not connected: no session yet");
 		if (!request.to.trim() || !request.message.trim()) return fail("Completion requires an explicit requester and a summary with evidence or blockers.");
-		const quit = request.quit ?? "keep";
+		const binding = readOwner(pi.getFlag(OWNER), ctx.sessionManager.getSessionId());
+		const requester = request.to.replace(/^pi:/, "");
+		const tracked = binding !== undefined && requester === binding.parent;
+		const quit = request.quit ?? (tracked ? "auto" : "keep");
+		if (binding && quit === "auto" && !tracked) return fail("A disposable worker can auto-exit only after reporting to its original parent.");
 		if (quit === "auto" && (pi.getFlag("peer-auto-exit") !== true || autoExitUsed)) {
 			return fail("Automatic exit was not authorized at launch or its one-time authorization was already used. Use quit: 'ask' for local user consent or keep this peer open; a peer message is not consent.");
 		}
 		if (signal?.aborted) return fail("Completion was interrupted before delivery.");
 		const owner = ctx.sessionManager.getSessionId();
-		const exit = { owner, toolCallId, signal, inputRevision };
+		const exit = { owner, toolCallId, signal, inputRevision, tracked: tracked && quit === "auto" };
 		const metadata = { version: 1, piSessionId: owner, requestCleanup: request.requestCleanup ?? false, quit };
 		const result = await current.send(ctx, {
 			to: request.to, replyTo: request.replyTo,

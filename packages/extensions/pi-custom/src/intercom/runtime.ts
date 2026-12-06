@@ -9,6 +9,7 @@
 // nothing is sent on the model's behalf.
 //
 import { randomUUID } from "node:crypto";
+import { OWNER, STOP, validStop } from "./desktop-stop.ts";
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { IntercomClient, type SendResult } from "./broker/client.ts";
@@ -127,6 +128,7 @@ export class Intercom {
 
 	private ctx: ExtensionContext | null = null;
 	private generation = 0;
+	private stopping = false;
 	private piSessionId: string | null = null;
 	private intercomId: string | null = null;
 	private startedAt = 0;
@@ -480,6 +482,18 @@ export class Intercom {
 
 	private fromPi(from: SessionInfo, message: Message): void {
 		if (!this.ctx) return;
+		const control = message.content.attachments?.find(a => a.name === STOP);
+		if (control) {
+			const ctx = this.ctx, client = this.client, generation = this.generation;
+			// Control frames are never instructions for the model, including malformed and stale ones.
+			if (client && this.pi.getFlag(OWNER)) void client.listSessions().then(sessions => {
+				const self = sessions.find(s => s.id === client.sessionId);
+				if (this.stopping || this.ctx !== ctx || this.client !== client || generation !== this.generation || !self || !validStop(this.pi.getFlag(OWNER), from.id, self, ctx, control)) return;
+				this.stopping = true;
+				ctx.abort(); ctx.shutdown();
+			}).catch(() => {});
+			return;
+		}
 		const now = Date.now();
 		const peer = piPeer(from);
 		if (this.duplicate(peer.id, message.id, now)) {
@@ -632,6 +646,12 @@ export class Intercom {
 	}
 
 	// ── outbound: what the tool and commands call ─────────────────────────
+
+	async livePeers() { return (await this.connect()).listSessions(); }
+
+	async sendStop(target: SessionInfo, attachment: Attachment) {
+		return (await this.connect()).send(target.id, {text: "", attachments: [attachment], pinnedEpoch: target.endpointEpoch});
+	}
 
 	async roster(): Promise<Roster> {
 		const client = await this.connect();
