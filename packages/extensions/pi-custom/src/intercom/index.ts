@@ -48,8 +48,8 @@ export default function intercom(pi: ExtensionAPI, workBlockers: () => string[] 
 	}
 	let runtime: Intercom | null = null;
 
-	if (process.env.REX_BLOCK) registerDesktopChildren(pi);
-	registerIntercomTool(pi, () => runtime, workBlockers);
+	const desktop = process.env.REX_BLOCK ? registerDesktopChildren(pi, () => runtime) : undefined;
+	registerIntercomTool(pi, () => runtime, workBlockers, desktop);
 
 	pi.registerMessageRenderer("intercom_message", (message, options, theme) => {
 		const details = message.details as InboundDetails | undefined;

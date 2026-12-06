@@ -44,6 +44,8 @@ import {
 } from "./types.ts";
 
 export interface SendOptions {
+	/** Lifecycle controls must never queue for, or re-resolve to, a replacement endpoint. */
+	pinnedEpoch?: string;
 	text: string;
 	attachments?: Attachment[];
 	replyTo?: string;
@@ -530,6 +532,10 @@ export class IntercomClient extends EventEmitter {
 				writeMessage(socket, { type: "send", to, message, ...(targetId && targetEpoch ? { targetId, targetEpoch } : {}) }),
 			);
 
+		if (options.pinnedEpoch !== undefined) {
+			if (!options.pinnedEpoch || !this.supportsFeature(EXACT_SEND_FEATURE) || options.replyTo) throw new Error("Pinned delivery unavailable");
+			return sendOnce(to, options.pinnedEpoch);
+		}
 		if (!this.supportsFeature(EXACT_SEND_FEATURE) || options.replyTo) return sendOnce();
 
 		const resolveTarget = async (): Promise<{ id: string; epoch: string } | null> => {

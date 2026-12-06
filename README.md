@@ -587,9 +587,11 @@ Share a checklist by file path rather than mirroring it between sessions. The co
 cover bounded assignments, terminal identity, recovery and integration.
 
 Intercom's `complete` action reports results and can ask the peer's local user
-whether to quit. Explicitly authorized disposable peers can use the one-shot
-`--peer-auto-exit` launch flag. Pane cleanup remains a separate, user-authorized
-terminal action; see the [Intercom documentation](packages/extensions/pi-custom/src/intercom/README.md).
+whether to quit. Ask Pi to start a disposable worker in Rex: its `intercom`
+spawn action opens ordinary Pi, and the worker exits after delivering its result
+and settling a clean turn. Ask the launching parent to stop it early if needed.
+Neither operation deletes a pane; Rex removes the block when its command exits.
+Reused peers remain independent. See the [Intercom documentation](packages/extensions/pi-custom/src/intercom/README.md).
 
 `/btw` remains a separate, local side-conversation feature, not a peer launcher.
 Use `/btw` or `/btw list` to reopen one. Edit-mode side conversations still load

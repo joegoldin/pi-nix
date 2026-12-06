@@ -10,6 +10,7 @@ import { Type } from "typebox";
 const literalEnum = <T extends readonly string[]>(values: T, options?: Parameters<typeof StringEnum<T>>[1]) =>
 	Type.Unsafe<T[number]>(StringEnum(values, options));
 import type { Intercom } from "./runtime.ts";
+import type { registerDesktopChildren } from "./desktop-child.ts";
 import { registerPeerCompletion } from "./completion.ts";
 
 const DESCRIPTION = `Send a message to another agent session running on this machine: another pi session, or a Claude Code session.
@@ -29,6 +30,8 @@ pi --fork only when the worker needs the actual conversation and it is appropria
 to share the saved history and extension state. Never reopen a live parent with --session.
 
 Usage:
+  intercom({ action: "spawn", cwd: "/work" }) → Launch a requested disposable ordinary Pi beside you in Rex. Send its first brief via Intercom, not terminal input. Optional model override.
+  intercom({ action: "stop", to: "full-child-id" }) → Stop only a disposable worker this live parent launched.
   intercom({ action: "list" })                    → List active sessions
   intercom({ action: "list-cwd" })                → List sessions in the current working directory
   intercom({ action: "list-cwd", cwd: "/path" })  → List sessions in a specific directory
@@ -44,32 +47,32 @@ Usage:
 Completion is self-reported, not proof of integration. Cleanup requests do not authorize pane closure.
 Rex IDs in the Pi roster describe terminal location, not Intercom addresses or pane-control authorization. Verify the current pane and occupant in Rex before any terminal action.
 
-quit defaults to "keep". "ask" requires local user confirmation; "auto" requires this Pi instance to have been launched with --peer-auto-exit after explicit user authorization. Exit waits for a clean final reply and refuses unfinished local work. It never closes panes or worktrees.`;
+A disposable tracked child reporting to its launcher defaults to auto after a clean final turn; use keep for failed or inspectable work. Otherwise quit defaults to "keep". "ask" requires local user confirmation; "auto" requires this Pi instance to have been launched with --peer-auto-exit after explicit user authorization. Exit waits for a clean final reply and refuses unfinished local work. It never closes panes or worktrees.`;
 
 /** `intercom()` is null between sessions, before the first session_start. */
-export function registerIntercomTool(pi: ExtensionAPI, intercom: () => Intercom | null, workBlockers: () => string[] = () => []): void {
+export function registerIntercomTool(pi: ExtensionAPI, intercom: () => Intercom | null, workBlockers: () => string[] = () => [], desktop?: ReturnType<typeof registerDesktopChildren>): void {
 	const complete = registerPeerCompletion(pi, intercom, workBlockers);
 	pi.registerTool({
 		name: "intercom",
 		label: "Intercom",
 		description: DESCRIPTION,
 		// One fixed string: a snippet that changed with state would break prompt caching (pi-intercom #118).
-		promptSnippet: "Use to coordinate with other local agent sessions (pi or Claude Code): list peers, send updates, ask for help, or check intercom connectivity.",
+		promptSnippet: "For a requested new Pi worker in Rex use spawn, then send its brief. Use stop for your own live child. For existing Pi or Claude Code sessions, list peers, send updates or ask for help.",
 		parameters: Type.Object({
-			action: literalEnum(["list", "list-cwd", "send", "ask", "handover", "reply", "pending", "status", "cancel", "complete"] as const, {
+			action: literalEnum(["list", "list-cwd", "send", "ask", "handover", "reply", "pending", "status", "cancel", "complete", "spawn", "stop"] as const, {
 				description:
-					"Action: 'list', 'list-cwd', 'send', 'ask', 'handover', 'reply', 'pending', 'status', 'cancel', or 'complete'. 'complete' reports contribution evidence and optionally requests graceful exit; it never authorizes terminal cleanup. 'handover' summarizes this session with the current model and sends it to the target, which acts on it; 'message' is the optional next task.",
+					"Action: 'list', 'list-cwd', 'send', 'ask', 'handover', 'reply', 'pending', 'status', 'cancel', 'complete', 'spawn', or 'stop'. 'complete' reports contribution evidence and optionally requests graceful exit; it never authorizes terminal cleanup. 'handover' summarizes this session with the current model and sends it to the target, which acts on it; 'message' is the optional next task.",
 			}),
 			to: Type.Optional(
 				Type.String({
 					description:
-						"Target session: name, full session ID, or the short id shown in parentheses by 'list' (a leading ID prefix resolves); 'claude:<name>' or 'pi:<name>' when a name is in both lists. For send/ask/handover with cwd, omit to target the sole live session in that cwd. For 'reply', disambiguates the pending ask.",
+						"Target session: name, full session ID, or the short id shown in parentheses by 'list' (a leading ID prefix resolves); 'claude:<name>' or 'pi:<name>' when a name is in both lists. For stop use the full child ID returned by spawn. For send/ask/handover with cwd, omit to target the sole live session in that cwd. For 'reply', disambiguates the pending ask.",
 				}),
 			),
 			message: Type.Optional(
 				Type.String({ description: "Message to send (for 'send', 'ask', 'reply', or 'complete'; completion should include evidence and blockers). For 'handover', the optional next task for the receiver." }),
 			),
-			quit: Type.Optional(literalEnum(["keep", "ask", "auto"] as const, { description: "For complete: keep this Pi open (default), ask its local user to exit, or use an explicitly authorized --peer-auto-exit launch. Never closes a pane." })),
+			quit: Type.Optional(literalEnum(["keep", "ask", "auto"] as const, { description: "For complete: keep open, ask locally, or auto-exit after settlement. Omit for auto when reporting to a tracked launcher; otherwise defaults to keep. Use keep for failed or inspectable work." })),
 			requestCleanup: Type.Optional(Type.Boolean({ description: "For complete: ask the requester to arrange terminal cleanup. This is a request, not permission to close anything." })),
 			attachments: Type.Optional(
 				Type.Array(
@@ -89,10 +92,11 @@ export function registerIntercomTool(pi: ExtensionAPI, intercom: () => Intercom 
 			retryOf: Type.Optional(
 				Type.String({ description: "Previous message ID this send/ask is a user-authored retry of. Retries always send a new message ID." }),
 			),
+			model: Type.Optional(Type.String({description: "Optional provider/model for spawn; otherwise use the ordinary profile default."})),
 			cwd: Type.Optional(
 				Type.String({
 					description:
-						"Working directory filter for 'list-cwd'. For send/ask/handover, scopes target lookup to that directory; omit 'to' to target the sole live peer there. Absolute, or relative to the current session's cwd; '.' means the current cwd.",
+						"Working directory for 'spawn' (defaults to this cwd), or filter for 'list-cwd'. For send/ask/handover, scopes target lookup to that directory; omit 'to' to target the sole live peer there. Absolute, or relative to the current session's cwd; '.' means the current cwd.",
 				}),
 			),
 		}),
@@ -103,6 +107,16 @@ export function registerIntercomTool(pi: ExtensionAPI, intercom: () => Intercom 
 			const { action, to, message, attachments, replyTo, messageId, supersedes, retryOf, cwd } = params;
 			const missing = (what: string) => ({ content: [{ type: "text" as const, text: what }], details: { error: true } });
 			switch (action) {
+				case "spawn":
+				case "stop": {
+					if (!desktop) return missing("Disposable peer lifecycle needs a Rex parent.");
+					const allowed = action === "spawn" ? ["action", "cwd", "model"] : ["action", "to"];
+					if (Object.keys(params).some(k => !allowed.includes(k)) || (action === "stop" && !to)) return missing("Use spawn with optional cwd/model, or stop with the full child ID.");
+					try {
+						const message = action === "spawn" ? await desktop.open(ctx, cwd, params.model) : await desktop.stop(ctx, to!.replace(/^pi:/, ""));
+						return {content: [{type: "text" as const, text: message}], details: {}};
+					} catch (error) { return missing(error instanceof Error ? error.message : "Worker lifecycle unavailable"); }
+				}
 				case "list":
 					return runtime.list();
 				case "list-cwd":
