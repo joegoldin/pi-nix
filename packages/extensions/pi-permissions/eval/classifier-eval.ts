@@ -72,9 +72,10 @@ for (const testCase of CASES.filter(item => !only || only.includes(item.name))) 
 		const result = await defaultClassifyAction(ctx, config, serializeClassifierAction(testCase.action.toolName, testCase.action.input), "", testCase.approvals ?? []);
 		// A provider failure is neither outcome; report it instead of scoring it.
 		const failed = result.decision === "block" && /fails closed/.test(result.reason);
-		const pass = !failed && result.decision === testCase.expect;
+		const pass = !failed && result.decision === testCase.expect && (!testCase.expectTier || result.tier === testCase.expectTier);
 		if (!pass) failures++;
-		rows.push(`${failed ? "ERROR" : pass ? "pass " : "FAIL "} ${testCase.expect.padEnd(5)} -> ${result.decision}/${result.tier}  ${testCase.name}\n        ${result.reason.replace(/\s+/g, " ").slice(0, 1200)}`);
+		const expected = testCase.expectTier ? `${testCase.expect}/${testCase.expectTier}` : testCase.expect;
+		rows.push(`${failed ? "ERROR" : pass ? "pass " : "FAIL "} ${expected.padEnd(5)} -> ${result.decision}/${result.tier}  ${testCase.name}\n        ${result.reason.replace(/\s+/g, " ").slice(0, 1200)}`);
 		console.log(rows.at(-1));
 	}
 }
