@@ -27,9 +27,11 @@ keys.
 - `/clear`: start a new session.
 - `/clone-session`: copy this session into a new one, leaving the original.
 - `/stash`: open the stash list.
+- `/name <name>`: pin a name so automatic updates cannot replace it. `/name reset` clears the pin and lets Pi name the conversation again.
 
 ## Also
 
+- **Automatic names.** After the first settled turn, Pi gives an unnamed conversation a short title. Every six more user messages it can add or update a short focus suffix, keeping the opening title. Existing names are treated as manual. The resume picker and Rex read the saved name. Naming makes a small background request to the session’s selected model with excerpts of recent user messages; set `PI_CUSTOM_AUTO_TITLE=0` to disable it.
 - **Tab title.** Shows a working indicator while the agent runs and restores
   pi's title when it stops.
 - **Git editor.** Sets `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` (unless already
@@ -53,6 +55,7 @@ keys.
 | `clipboard.ts` | Clipboard command resolution |
 | `gitenv.ts` | Git editor overrides |
 | `title.ts` | The working tab title |
+| `auto-title.ts` | Automatic session names and refresh cadence |
 | `steer.ts` | Preserve the goal when Escape restores queued guidance; native Pi owns queue display and send-now |
 | `usage.ts` | Bounded, cancellable, GET-only account quota reporting |
 

@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { finalizeChat, renderChatTurn, type ChatTurn } from "./chat-view.ts";
+import { finalizeChat, renderChatTurn, splitChatReply, type ChatTurn } from "./chat-view.ts";
+
+test("details keep the answer first and never split a fenced example", () => {
+	const answer = "[Price](https://example.test)\n\n```md\n## What I checked\n```";
+	expect(splitChatReply(`${answer}\n\n## What I checked\n\n- Read the invoice`)).toEqual({ answer, details: "- Read the invoice" });
+	expect(splitChatReply(answer)).toEqual({ answer });
+});
 
 test("only settlement publishes; an unavailable delivery price stays unknown on replay", async () => {
 	const turn: ChatTurn = { turnId: "u1", question: "Which has the cheaper delivered price?", activity: [] };

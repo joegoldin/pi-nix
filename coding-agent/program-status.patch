@@ -168,6 +168,9 @@ index 4dac611..125e404 100644
  		this.runResult = { state: "done" };
  		this.restingStatus = { state: "idle" };
  		this.report();
+@@ -96 +144 @@ export class ProgramStatusReporter {
+-		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME };
++		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME, title: this.getSessionName() };
 @@ -103,7 +151,16 @@ export class ProgramStatusReporter {
  	private currentStatus(): ProgramStatus {
  		const blocked = [...this.blocked.values()].at(-1);

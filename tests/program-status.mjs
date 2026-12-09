@@ -40,6 +40,25 @@ check("all report fields, Unicode bounds, and state-specific metadata", () => {
 	const idle = reports(protocol.formatProgramStatus({ state: "idle", kind: "auth", progress: 25 }))[0];
 	assert.equal(idle.kind, undefined); assert.equal(idle.progress, undefined);
 });
+check("renames and resets update the root OSC title even while idle or blocked", () => {
+	const terminal = new ProcessTerminal();
+	terminal.programStatusSupported = true;
+	let title;
+	const reporter = new ProgramStatusReporter(() => terminal, () => title);
+	const rename = name => {
+		title = name;
+		return capture(() => reporter.handleEvent({ type: "session_info_changed", name })).at(-1);
+	};
+	const idle = rename("Session titles · Rex integration");
+	assert.equal(idle.state, "idle");
+	assert.equal(Buffer.from(idle.title, "base64").toString(), title);
+	capture(() => reporter.setBlocked("question", { kind: "question", message: "Review" }));
+	const blocked = rename("Manual name");
+	assert.equal(blocked.state, "blocked");
+	assert.equal(Buffer.from(blocked.title, "base64").toString(), title);
+	assert.equal(Buffer.from(blocked.msg, "base64").toString(), "Review");
+	assert.equal(rename(undefined).title, undefined);
+});
 check("terminal-owned alerts retain lifecycle status without a desktop notifier", () => {
 	const terminal = new ProcessTerminal();
 	terminal.programStatusSupported = true;

@@ -1,9 +1,7 @@
 // The terminal tab title while the agent works.
 //
-// pi sets the title once per session (interactive-mode.ts updateTerminalTitle)
-// and there is no way to read it back, so the base title is recomputed here
-// from the same two inputs pi uses. Stopping repaints that base rather than
-// leaving a frozen spinner glyph on a tab that is idle.
+// Read the current name on each paint so a rename during a turn doesn't get
+// replaced by the old spinner title. Stopping repaints without the glyph.
 
 /** Braille dots: one cell wide in every terminal font, unlike most spinners. */
 export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -24,7 +22,7 @@ export class TitleSpinner {
 	private readonly setTitle: (title: string) => void;
 	private readonly intervalMs: number;
 	private timer: ReturnType<typeof setInterval> | undefined;
-	private base = "";
+	private base = () => "";
 	private frame = 0;
 
 	constructor(setTitle: (title: string) => void, intervalMs = SPINNER_INTERVAL_MS) {
@@ -36,11 +34,11 @@ export class TitleSpinner {
 		return this.timer !== undefined;
 	}
 
-	start(base: string): void {
+	start(base: () => string): void {
 		if (this.timer) return;
 		this.base = base;
 		this.frame = 0;
-		this.paint(spinnerTitle(base, 0));
+		this.paint(spinnerTitle(base(), 0));
 		this.timer = setInterval(() => {
 			this.tick();
 		}, this.intervalMs);
@@ -51,14 +49,14 @@ export class TitleSpinner {
 	tick(): void {
 		if (!this.timer) return;
 		this.frame++;
-		this.paint(spinnerTitle(this.base, this.frame));
+		this.paint(spinnerTitle(this.base(), this.frame));
 	}
 
 	stop(): void {
 		if (!this.timer) return;
 		clearInterval(this.timer);
 		this.timer = undefined;
-		this.paint(this.base);
+		this.paint(this.base());
 	}
 
 	private paint(title: string): void {

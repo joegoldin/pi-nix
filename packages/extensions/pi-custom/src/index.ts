@@ -15,6 +15,7 @@
 // into one file because they share nothing but pi itself.
 
 import extras from "./extras/index.ts";
+import { registerAutoTitle } from "./extras/auto-title.ts";
 import intercom from "./intercom/index.ts";
 import { registerChatView } from "./tools/chat-session.ts";
 import tools from "./tools/index.ts";
@@ -26,6 +27,7 @@ export default function piCustom(pi: Parameters<typeof ui>[0]): void {
 	const finalizeChat = registerChatView(pi);
 	ui(pi);
 	extras(pi as never);
+	registerAutoTitle(pi);
 	const activity = tools(pi, finalizeChat);
 	intercom(pi, activity.exitBlockers);
 	registerRexContext(pi);

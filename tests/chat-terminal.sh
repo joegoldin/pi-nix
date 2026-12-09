@@ -7,7 +7,7 @@ work=$(mktemp -d)
 socket="$work/tmux"
 cleanup() { tmux -S "$socket" kill-server 2>/dev/null || :; rm -rf "$work"; }
 trap cleanup EXIT
-export HOME="$work/home" PI_CODING_AGENT_DIR="$work/agent" PI_OFFLINE=1
+export HOME="$work/home" PI_CODING_AGENT_DIR="$work/agent" PI_OFFLINE=1 PI_HYPERLINKS=1
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR"
 printf '%s\n' '{"chatView":"chat","quietStartup":true}' > "$PI_CODING_AGENT_DIR/settings.json"
 # A provider without host credentials keeps Pi's long onboarding notice out of the viewport.
@@ -20,7 +20,7 @@ cat > "$work/sample.jsonl" <<'JSON'
 {"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
 {"type":"message","id":"reply","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"text","text":"Original evidence."}],"stopReason":"stop","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
 {"type":"custom_message","id":"mark","parentId":"reply","timestamp":"2026-01-01T00:00:03Z","customType":"pi-custom:work-result","content":"Result","display":true,"details":{"entryId":"reply"}}
-{"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.","tokens":10,"elapsedMs":8,"fallback":false}}}
+{"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.\n\n[Invoice](https://example.test/invoice)\n\n| Page | Price |\n|---|---|\n| A | $14 |\n\n## What I checked\n\nInvoice total verified.","tokens":10,"elapsedMs":8,"fallback":false}}}
 JSON
 cd "$work"
 tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
@@ -35,7 +35,19 @@ wait_for() {
   screen >&2; echo "Missing screen text: $1" >&2; return 1
 }
 wait_for 'Delivery unknown.'
+wait_for 'Invoice'
+wait_for 'Price'
+wait_for '[+ Show details]'
+! screen | grep -Fq 'https://example.test/invoice' || exit 1
+! screen | grep -Fq 'Invoice total verified.' || exit 1
 ! screen | grep -Fq 'Original evidence.' || exit 1
+tmux -S "$socket" send-keys -t test -l '/chat details'
+tmux -S "$socket" send-keys -t test Enter
+wait_for '[- Hide details]'
+wait_for 'Invoice total verified.'
+tmux -S "$socket" send-keys -t test -l '/chat details'
+tmux -S "$socket" send-keys -t test Enter
+wait_for '[+ Show details]'
 tmux -S "$socket" send-keys -t test -l /chatquestion
 tmux -S "$socket" send-keys -t test Enter
 wait_for 'Review request'
@@ -46,4 +58,14 @@ tmux -S "$socket" send-keys -t test -l /chat
 tmux -S "$socket" send-keys -t test Enter
 wait_for 'Original evidence.'
 ! screen | grep -Fq 'Delivery unknown.' || exit 1
-printf '32×24 packaged Pi: committed reply, native confirmation and full evidence verified offline.\n'
+tmux -S "$socket" send-keys -t test -l '/name Manual pin'
+tmux -S "$socket" send-keys -t test Enter
+wait_for 'Session name set: Manual pin'
+grep -Eq '"type":"session_info".*"name":"Manual pin"' "$work/sample.jsonl"
+[[ $(tmux -S "$socket" display-message -t test -p '#{pane_title}') == *'Manual pin'* ]]
+tmux -S "$socket" send-keys -t test -l '/name reset'
+tmux -S "$socket" send-keys -t test Enter
+wait_for 'Session name cleared'
+grep -Eq '"type":"session_info".*"name":""' "$work/sample.jsonl"
+[[ $(tmux -S "$socket" display-message -t test -p '#{pane_title}') != *'Manual pin'* ]]
+printf '32×24 packaged Pi: Markdown Chat, details, native confirmation, Full view and naming verified offline.\n'

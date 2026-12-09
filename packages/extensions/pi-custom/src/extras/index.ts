@@ -190,7 +190,7 @@ export class ExtrasSession {
 	}
 
 	startSpinner(): void {
-		this.spinner.start(baseTitle(this.ctx.cwd, this.ctx.sessionManager?.getSessionName?.()));
+		this.spinner.start(() => baseTitle(this.ctx.cwd, this.ctx.sessionManager?.getSessionName?.()));
 	}
 
 	stopSpinner(): void {

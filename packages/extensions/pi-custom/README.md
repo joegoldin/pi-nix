@@ -7,7 +7,7 @@ and nothing else; the parts share no code.
 | Part | What it does | Replaces |
 |---|---|---|
 | [`src/ui/`](src/ui/README.md) | How a session looks and finds things: Claude Code-style tool cards and diffs, markdown touches, the prompt box and shimmer, `/ui`, `/context`, `@session:` and `@agent:` references, find/grep and `@` file completion through FFF | pi-pretty and the pi-cc-extensions features, rewritten |
-| [`src/extras/`](src/extras/README.md) | Prompt and session handling: the prompt stash and its chords, `/exit`, `/clear`, `/clone-session`, `/stash`, the working tab title, and keeping git from opening an editor | the old first-party pi-extras |
+| [`src/extras/`](src/extras/README.md) | Prompt and session handling: the prompt stash and its chords, `/exit`, `/clear`, `/clone-session`, `/stash`, automatic session names, the working tab title, and keeping git from opening an editor | the old first-party pi-extras |
 | [`src/tools/`](src/tools/README.md) | What the model can do beyond pi's built-ins: background shell tasks, structured questions, `/goal`, `/btw` | pi-background-tasks, rpiv-ask-user-question, pi-goal, pi-btw |
 | [`src/intercom/`](src/intercom/README.md) | Messaging with other agent sessions on the machine, pi and Claude Code: the `intercom` tool, one inbox, `/intercom`, `/handover` | pi-intercom, pi-claude-link |
 

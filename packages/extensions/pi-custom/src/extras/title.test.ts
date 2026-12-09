@@ -41,14 +41,14 @@ describe("TitleSpinner", () => {
 
 	it("paints the first frame on start", () => {
 		const { painted, spinner } = recorder();
-		spinner.start("pi-nix");
+		spinner.start(() => "pi-nix");
 		spinner.stop();
 		expect(painted[0]).toBe(`${SPINNER_FRAMES[0]} pi-nix`);
 	});
 
 	it("advances a frame on each tick", () => {
 		const { painted, spinner } = recorder();
-		spinner.start("pi-nix");
+		spinner.start(() => "pi-nix");
 		spinner.tick();
 		spinner.stop();
 		expect(painted[1]).toBe(`${SPINNER_FRAMES[1]} pi-nix`);
@@ -58,16 +58,26 @@ describe("TitleSpinner", () => {
 	// that goes idle must look exactly as it did before the agent started.
 	it("restores the base title on stop", () => {
 		const { painted, spinner } = recorder();
-		spinner.start("pi-nix");
+		spinner.start(() => "pi-nix");
 		spinner.tick();
 		spinner.stop();
 		expect(painted[painted.length - 1]).toBe("pi-nix");
 	});
 
+	it("uses a rename on the next frame and when stopping", () => {
+		const { painted, spinner } = recorder();
+		let name = "First title";
+		spinner.start(() => name);
+		name = "New title";
+		spinner.tick();
+		spinner.stop();
+		expect(painted.slice(1)).toEqual([`${SPINNER_FRAMES[1]} New title`, "New title"]);
+	});
+
 	it("ignores a second start, so two events do not double the frame rate", () => {
 		const { painted, spinner } = recorder();
-		spinner.start("pi-nix");
-		spinner.start("pi-nix");
+		spinner.start(() => "pi-nix");
+		spinner.start(() => "pi-nix");
 		spinner.stop();
 		expect(painted).toEqual([`${SPINNER_FRAMES[0]} pi-nix`, "pi-nix"]);
 	});
@@ -80,7 +90,7 @@ describe("TitleSpinner", () => {
 
 	it("ticks do nothing once stopped", () => {
 		const { painted, spinner } = recorder();
-		spinner.start("pi-nix");
+		spinner.start(() => "pi-nix");
 		spinner.stop();
 		spinner.tick();
 		expect(painted).toHaveLength(2);
@@ -93,7 +103,7 @@ describe("TitleSpinner", () => {
 			throw new Error("no tty");
 		});
 		expect(() => {
-			spinner.start("pi-nix");
+			spinner.start(() => "pi-nix");
 			spinner.tick();
 			spinner.stop();
 		}).not.toThrow();

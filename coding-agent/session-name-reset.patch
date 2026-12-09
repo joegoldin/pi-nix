@@ -1,0 +1,33 @@
+--- a/packages/coding-agent/src/core/slash-commands.ts
++++ b/packages/coding-agent/src/core/slash-commands.ts
+@@ -27,7 +27,7 @@
+ 	{ name: "share", description: "Share session via a Radius artifact or a GitHub gist" },
+ 	{ name: "bug", description: "Report a bug to the Pi developers", argumentHint: "<description>" },
+ 	{ name: "copy", description: "Copy last agent message to clipboard" },
+-	{ name: "name", description: "Set session display name" },
++	{ name: "name", description: "Set session display name or reset automatic naming", argumentHint: "<name|reset>" },
+ 	{ name: "session", description: "Show session info and stats" },
+ 	{ name: "changelog", description: "Show changelog entries" },
+ 	{ name: "hotkeys", description: "Show all keyboard shortcuts" },
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -6955,12 +6955,18 @@
+ 				this.chatContainer.addChild(new Spacer(1));
+ 				this.chatContainer.addChild(new ThemedText(() => theme.fg("dim", `Session name: ${currentName}`), 1, 0));
+ 			} else {
+-				this.showWarning("Usage: /name <name>");
++				this.showWarning("Usage: /name <name> or /name reset");
+ 			}
+ 			this.ui.requestRender();
+ 			return;
+ 		}
+ 
++		if (name === "reset") {
++			this.session.setSessionName("");
++			this.showStatus("Session name cleared; automatic naming can resume");
++			return;
++		}
++
+ 		this.session.setSessionName(name);
+ 		const sessionName = this.sessionManager.getSessionName();
+ 		if (sessionName !== name) {

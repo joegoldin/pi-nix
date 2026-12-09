@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/compat";
-import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, initTheme, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { projectBranch, registerChatView } from "./chat-session.ts";
 import { registerWorkResult } from "./work-result.ts";
@@ -11,9 +11,10 @@ import { chatScreenshot } from "./chat-artifact.ts";
 
 const opaque = "private tool receipt fixture";
 const original = "Page A is $14 delivered. Page B timed out.";
-const concise = "Page A is $14. I could not verify delivery for Page B.";
+const concise = "Page A is $14. I could not verify delivery for Page B.\n\n## What I checked\n\nPage B timed out.";
 
 test("real Pi settles once, toggles during a tool call, and replays without a model", async () => {
+	initTheme("dark");
 	const dir = mkdtempSync(join(tmpdir(), "pi-chat-sdk-"));
 	const manager = SessionManager.create(dir, dir);
 	const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
@@ -52,16 +53,18 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 	try {
 		await loader.reload();
 		({ session } = await createAgentSession({ cwd: dir, agentDir: dir, model: model as never, thinkingLevel: "off", sessionManager: manager, settingsManager, resourceLoader: loader, tools: ["price"] }));
-		await session.bindExtensions({ mode: "tui", onError: e => errors.push(e), uiContext: { setWidget() {}, notify() {}, setChatProjection(factory?: Function) { projection = factory?.({ requestRender() {} }, { fg: (_: string, s: string) => s }); } } as never });
+		await session.bindExtensions({ mode: "tui", onError: e => errors.push(e), uiContext: { setWidget() {}, notify() {}, setChatProjection(factory?: Function) { projection = factory?.({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }); } } as never });
 		await session.prompt("Hello"); expect(summaries).toBe(0);
 		await session.prompt("Which page has the cheaper delivered price?");
-		expect(activeScreen).toContain("Thinking…"); expect(activeScreen).not.toContain("Premature");
+		expect(activeScreen).toContain("Working…"); expect(activeScreen).not.toContain("Premature");
 		expect(calls).toBe(3); expect(summaries).toBe(1);
-		const row = projection.render(32).findIndex((s: string) => s.includes("▸ Activity"));
+		const row = projection.render(32).findIndex((s: string) => s.includes("[+ Show details]"));
 		expect(row).toBeGreaterThanOrEqual(0);
 		projection.handleMouse({ type: "click", button: "left", x: 2, y: row, width: 32, height: projection.render(32).length });
-		expect(rows()).toContain("Tool call · failed");
-		await session.prompt("/chat activity"); expect(rows()).not.toContain("Tool call · failed");
+		expect(rows()).toContain("[- Hide details]");
+		expect(rows()).toContain("Page B timed out.");
+		await session.prompt("/chat details"); expect(rows()).not.toContain("Page B timed out.");
+		expect(rows()).not.toContain("Tool call");
 		const projected = projectBranch(manager.getBranch(), false);
 		expect(projected.map(t => t.reply)).toEqual(["Hello.", concise]);
 		const turn = projected[1]; expect(turn.activity[0].state).toBe("failed");

@@ -13,6 +13,24 @@ export interface ChatTurn {
 }
 
 export const plain = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "");
+export function splitChatReply(reply: string): { answer: string; details?: string } {
+	const lines = plain(reply).split("\n");
+	let fence = "";
+	for (const [i, line] of lines.entries()) {
+		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+		if (fence) {
+			if (marker?.startsWith(fence) && /^ {0,3}(?:`+|~+)\s*$/.test(line)) fence = "";
+			continue;
+		}
+		if (marker) { fence = marker; continue; }
+		if (!/^ {0,3}(?:#{1,6}\s+What I checked\s*#*|\*\*What I checked:?\*\*:?)\s*$/i.test(line)) continue;
+		const answer = lines.slice(0, i).join("\n").trim();
+		const details = lines.slice(i + 1).join("\n").trim();
+		if (answer && details) return { answer, details };
+	}
+	return { answer: lines.join("\n") };
+}
+
 export function renderChatTurn(turn: ChatTurn, expanded = false): string[] {
 	const facts = turn.activity.filter(f => f.turnId === turn.turnId);
 	return [plain(turn.question), ...(facts.length ? [`${expanded ? "▾" : "▸"} Activity · ${facts.length}`] : []),
