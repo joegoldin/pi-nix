@@ -23,6 +23,7 @@
 
 import type { UiTheme } from "./card.ts";
 import { isInspection } from "./inspect.ts";
+import { skillReadPath } from "./skill-card.ts";
 
 /**
  * The tools a run can be made of: pi's built-in read-only tools and bash. find
@@ -34,7 +35,7 @@ export const GROUPABLE_TOOLS: ReadonlySet<string> = new Set(["bash", "read", "gr
 /** Whether a call joins a run: the read-only tools always, bash when its command only inspects. */
 export function foldsCall(toolName: string, args: unknown): boolean {
 	if (!GROUPABLE_TOOLS.has(toolName)) return false;
-	if (toolName !== "bash") return true;
+	if (toolName !== "bash") return toolName !== "read" || !skillReadPath(args);
 	const command = (args as { command?: unknown } | undefined)?.command;
 	return typeof command === "string" && isInspection(command);
 }

@@ -38,6 +38,8 @@ export interface CardModel {
 	state: CardState;
 	/** One themed line describing the result. */
 	summary?: string;
+	/** A dedicated preview row in place of the usual body and line count. */
+	collapsedSummary?: (width: number) => string;
 	/** Themed timing kept out of the compact summary. */
 	timing?: string;
 	/** Themed body rows, shown under the summary. A function when the rows depend on the
@@ -161,6 +163,13 @@ function layoutRows(model: CardModel, layout: CardLayout, theme: UiTheme, w: num
 		}
 		return placed;
 	};
+
+	if (!layout.expanded && model.collapsedSummary) {
+		const hint = layout.expandHint;
+		const preview = model.collapsedSummary(Math.max(1, w - BODY_GUTTER - visibleWidth(hint) - 1));
+		return [...place("", HEAD_INDENT, header(model, theme), 2),
+			...([preview, hint].some(Boolean) ? place(ELBOW_PREFIX, BODY_PREFIX, [preview, hint].filter(Boolean).join(" ")) : [])];
+	}
 
 	if (layout.mode === "compact" && !layout.expanded) {
 		// Without a summary, the body's most telling line stands in: the last

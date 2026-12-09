@@ -16,6 +16,11 @@ function makeInputEvent(text: string) {
 // ── extractSkillNameFromInput ──────────────────────────────────────────────
 
 describe("extractSkillNameFromInput", () => {
+  it("checks the same inline skill that the session will expand", () => {
+    expect(extractSkillNameFromInput("Discuss `/skill:example` and /skill:brainstorming with me")).toBe("brainstorming");
+    expect(extractSkillNameFromInput("Ignore /skill:unknown then /skill:brainstorming")).toBe("unknown");
+    expect(extractSkillNameFromInput("Read /skill:brainstorming/file")).toBeNull();
+  });
   it("returns null for plain text", () => {
     expect(extractSkillNameFromInput("hello world")).toBeNull();
   });

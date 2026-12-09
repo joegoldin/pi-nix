@@ -16,6 +16,7 @@ import { iconFor } from "./icons.ts";
 import { fileLink, toolPath } from "./file-link.ts";
 import { taskOutcome, taskLog, taskRows } from "../tools/bg-ui.ts";
 import type { TaskSnapshot } from "../tools/bg-format.ts";
+import { skillDocument, skillModel, skillPlain, skillReadPath } from "./skill-card.ts";
 
 export interface ToolResultLike {
 	content?: Array<{ type: string; text?: string; mimeType?: string }>;
@@ -131,6 +132,14 @@ function readCard(input: CardInput, deps: CardDeps): CardModel {
 	const path = str(input.args.path) ?? "";
 	const offset = num(input.args.offset);
 	const limit = num(input.args.limit);
+	const skill = skillReadPath(input.args);
+	if (skill) {
+		const state = stateOf(input);
+		const { name, description, body } = skillDocument(textOf(input.result));
+		const model = skillModel({ path: skill, name, description, state, cwd: input.cwd,
+			body: linesOf(skillPlain(body)).map(line => theme.fg("toolOutput", line)) }, theme);
+		return state === "error" ? { ...model, ...errorBody(input, deps), collapsedSummary: undefined } : model;
+	}
 	// pi reads its own documentation from inside its store path; naming that
 	// path in full says nothing, so it reads as what it is.
 	const docs = PI_DOCS.exec(path);

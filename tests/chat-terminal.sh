@@ -14,7 +14,27 @@ printf '%s\n' '{"chatView":"chat","quietStartup":true}' > "$PI_CODING_AGENT_DIR/
 cat > "$PI_CODING_AGENT_DIR/models.json" <<'JSON'
 {"providers":{"fixture":{"api":"anthropic-messages","baseUrl":"http://127.0.0.1:1","apiKey":"fixture-only","models":[{"id":"fixture","name":"Fixture"}]}}}
 JSON
-printf 'import { registerChatView } from "%s/chat-session.ts"; export default pi => { registerChatView(pi); pi.registerCommand("chatquestion", { description:"Fixture", async handler(_, ctx) { await ctx.ui.confirm("Review request", "Allow this exact action?"); } }); };\n' "$chat" > "$work/extension.ts"
+cat > "$work/extension.ts" <<TS
+import { registerChatView } from "$chat/chat-session.ts";
+import { createCompleter } from "$chat/../ui/complete.ts";
+export default pi => {
+  registerChatView(pi);
+  pi.on("session_start", (_, ctx) => ctx.ui.addAutocompleteProvider(createCompleter({
+    sessionsEnabled: () => false, files: () => undefined, sessions: async () => [],
+    currentSessionId: () => undefined, trackFile: () => {},
+  })));
+  pi.registerCommand("chatquestion", { description:"Fixture", async handler(_, ctx) { await ctx.ui.confirm("Review request", "Allow this exact action?"); } });
+};
+TS
+mkdir "$work/brainstorming"
+cat > "$work/brainstorming/SKILL.md" <<'SKILL'
+---
+name: brainstorming
+description: Compare alternatives.
+disable-model-invocation: true
+---
+Discuss alternatives together.
+SKILL
 cat > "$work/sample.jsonl" <<'JSON'
 {"type":"session","version":3,"id":"17a16803-7d14-4ece-b3a7-572b586b52de","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}
 {"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
@@ -23,7 +43,7 @@ cat > "$work/sample.jsonl" <<'JSON'
 {"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.\n\n[Invoice](https://example.test/invoice)\n\n| Page | Price |\n|---|---|\n| A | $14 |\n\n## What I checked\n\nInvoice total verified.","tokens":10,"elapsedMs":8,"fallback":false}}}
 JSON
 cd "$work"
-tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
+tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --skill "$work/brainstorming" --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
 screen() { tmux -S "$socket" capture-pane -t test -p; }
 wait_for() {
   for ((i=0; i<100; i++)); do
@@ -69,3 +89,9 @@ wait_for 'Session name cleared'
 grep -Eq '"type":"session_info".*"name":""' "$work/sample.jsonl"
 [[ $(tmux -S "$socket" display-message -t test -p '#{pane_title}') != *'Manual pin'* ]]
 printf '32×24 packaged Pi: Markdown Chat, details, native confirmation, Full view and naming verified offline.\n'
+tmux -S "$socket" resize-window -t test -x 100 -y 24
+tmux -S "$socket" send-keys -t test -l 'Read the notes and /brnstr'
+wait_for 'skill:brainstorming'
+tmux -S "$socket" send-keys -t test Tab
+wait_for 'Read the notes and /skill:brainstorming'
+printf 'Packaged Pi: fuzzy inline skill suggestion and Tab replacement verified offline.\n'

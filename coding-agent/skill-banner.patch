@@ -1,0 +1,29 @@
+--- a/packages/coding-agent/src/modes/interactive/components/skill-invocation-message.ts
++++ b/packages/coding-agent/src/modes/interactive/components/skill-invocation-message.ts
+@@ -1,4 +1,4 @@
+-import { Box, Container, Markdown, type MarkdownTheme, MouseRegion, Text } from "@earendil-works/pi-tui";
++import { Box, type Component, Container, Markdown, type MarkdownTheme, MouseRegion, Text } from "@earendil-works/pi-tui";
+ import type { ParsedSkillBlock } from "../../../core/agent-session.ts";
+ import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
+ import { getMarkdownTheme, theme } from "../theme/theme.ts";
+@@ -52,8 +52,18 @@
+ 	private updateDisplay(): void {
+ 		this.clear();
+ 		const content = new Container();
+-
+-		if (this.expanded) {
++		const renderSkill = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-custom.skillBanner")] as
++			| ((skill: ParsedSkillBlock, expanded: boolean, colours: typeof theme, body: (width: number) => string[]) => Component)
++			| undefined;
++		this.setBgFn(renderSkill ? undefined : text => theme.bg("customMessageBg", text));
++
++		if (renderSkill) {
++			const body = this.expanded ? new Markdown(
++				this.skillBlock.content, 0, 0, this.markdownTheme, undefined,
++				{ transform: createMarkdownTransform("custom", () => false, this.markdownTransformers, this.messageId, this.timestamp) },
++			) : undefined;
++			content.addChild(renderSkill(this.skillBlock, this.expanded, theme, width => body ? [...body.render(width)] : []));
++		} else if (this.expanded) {
+ 			// Expanded: label + skill name header + full content
+ 			const label = theme.fg("customMessageLabel", `\x1b[1m[skill]\x1b[22m`);
+ 			content.addChild(new Text(label, 0, 0));

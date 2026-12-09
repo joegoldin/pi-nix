@@ -171,19 +171,12 @@ export function getEventInput(event: unknown): unknown {
  * Returns the skill name, or null if the text is not a skill invocation.
  */
 export function extractSkillNameFromInput(text: string): string | null {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("/skill:")) {
-    return null;
+  // Keep this boundary identical to the packaged session's inline-skill
+  // parser: the permission decision must cover the skill that actually loads.
+  const leading = /^\s*\/skill:([^\s]+)(?=\s|$)/.exec(text);
+  if (leading) return leading[1];
+  for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-z0-9-]+)(?=$|\s|[.,!?;:)])/g)) {
+    if (match[2]) return match[2];
   }
-
-  const afterPrefix = trimmed.slice("/skill:".length);
-  if (!afterPrefix) {
-    return null;
-  }
-
-  const firstWhitespace = afterPrefix.search(/\s/);
-  const skillName = (
-    firstWhitespace === -1 ? afterPrefix : afterPrefix.slice(0, firstWhitespace)
-  ).trim();
-  return skillName || null;
+  return null;
 }

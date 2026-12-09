@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AutocompleteProvider } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, type AutocompleteProvider } from "@earendil-works/pi-tui";
 import { type CompleterSources, createCompleter } from "./complete.ts";
 
 const signal = new AbortController().signal;
@@ -28,6 +28,36 @@ const sources = (over: Partial<CompleterSources> = {}): CompleterSources => ({
 	currentSessionId: () => undefined,
 	trackFile: () => {},
 	...over,
+});
+
+describe("inline skill completion", () => {
+	const current = new CombinedAutocompleteProvider([
+		{ name: "skill:brainstorming", description: "Explore alternatives" },
+		{ name: "skill:brainstorming-review", description: "Review alternatives" },
+		{ name: "branch" },
+	], "/tmp");
+	const provider = createCompleter(sources())(current);
+
+	it("reuses native fuzzy skill order and descriptions even on forced Tab", async () => {
+		for (const query of ["/brnstr", "/skill:brain"]) {
+			const native = await current.getSuggestions([query], 0, query.length, { signal });
+			const lines = ["Read the notes", `and ${query} with me`];
+			const col = 4 + query.length;
+			const got = await provider.getSuggestions(lines, 1, col, { signal, force: true });
+			expect(got?.items).toEqual(native?.items.filter(item => item.value.startsWith("skill:")));
+			expect(got?.items[0].value).toBe("skill:brainstorming");
+			const selected = provider.applyCompletion(lines, 1, col, got!.items[0], got!.prefix);
+			expect(selected.lines).toEqual(["Read the notes", "and /skill:brainstorming with me"]);
+			expect(selected.cursorCol).toBe("and /skill:brainstorming".length);
+		}
+	});
+
+	it("keeps native slash commands at the start and excludes ordinary commands in prose", async () => {
+		const native = await current.getSuggestions(["/bra"], 0, 4, { signal });
+		expect(await provider.getSuggestions(["/bra"], 0, 4, { signal })).toEqual(native);
+		const inline = await provider.getSuggestions(["and /bra"], 0, 8, { signal });
+		expect(inline?.items.some(item => item.value === "branch")).toBe(false);
+	});
 });
 
 describe("the @ completer", () => {

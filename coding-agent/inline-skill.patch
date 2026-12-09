@@ -1,0 +1,47 @@
+--- a/packages/coding-agent/src/core/agent-session.ts
++++ b/packages/coding-agent/src/core/agent-session.ts
+@@ -2312,14 +2312,25 @@
+ 	 * Emits errors via extension runner if file read fails.
+ 	 */
+ 	private _expandSkillCommand(text: string): string {
+-		if (!text.startsWith("/skill:")) return text;
+-
+-		const spaceIndex = text.indexOf(" ");
+-		const skillName = spaceIndex === -1 ? text.slice(7) : text.slice(7, spaceIndex);
+-		const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1).trim();
+-
+-		const skill = this.resourceLoader.getSkills().skills.find((s) => s.name === skillName);
+-		if (!skill) return text; // Unknown skill, pass through
++		const skills = this.resourceLoader.getSkills().skills;
++		const leading = /^\s*\/skill:([^\s]+)(?=\s|$)/.exec(text);
++		let args = text;
++		let skill = leading && skills.find((s) => s.name === leading[1]) || undefined;
++		if (leading) {
++			args = text.slice(leading[0].length).trim();
++		} else {
++			// Inline completion inserts the canonical spelling. Leave slash paths,
++			// unknown names and Markdown code alone; keep the surrounding prose.
++			for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-z0-9-]+)(?=$|\s|[.,!?;:)])/g)) {
++				if (!match[2]) continue;
++				skill = skills.find((s) => s.name === match[2]);
++				if (!skill) return text;
++				const start = match.index + match[0].indexOf("/skill:");
++				args = text.slice(0, start) + skill.name + text.slice(match.index + match[0].length);
++				break;
++			}
++		}
++		if (!skill) return text;
+ 
+ 		try {
+ 			const content = readFileSync(skill.filePath, "utf-8");
+--- a/packages/tui/src/components/editor.ts
++++ b/packages/tui/src/components/editor.ts
+@@ -2321,7 +2321,7 @@
+ 	private setAutocompleteTriggerCharacters(triggerCharacters: string[]): void {
+ 		const next = [...DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS];
+ 		for (const character of triggerCharacters) {
+-			if (character.length !== 1 || character === "/" || isWhitespaceChar(character) || next.includes(character)) {
++			if (character.length !== 1 || isWhitespaceChar(character) || next.includes(character)) {
+ 				continue;
+ 			}
+ 			next.push(character);

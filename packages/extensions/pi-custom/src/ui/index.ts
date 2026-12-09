@@ -42,6 +42,7 @@ import {
 } from "./references.ts";
 import { createResolver } from "./render.ts";
 import { applySetting, settingItems } from "./settings.ts";
+import { SKILL_BANNER, skillBanner, skillModel, type SkillBannerRenderer } from "./skill-card.ts";
 
 const REFERENCE_TYPE = "pi-custom:reference";
 // Where pi looks for whether to leave out an assistant message's thinking; the
@@ -318,6 +319,11 @@ export default function piUi(pi: ExtensionAPI): void {
 		if (!config.fffSearch) index.close();
 	}
 
+	const renderSkill: SkillBannerRenderer = (skill, expanded, theme, body) => {
+		const description = pi.getCommands().find(command => command.source === "skill" && command.name === `skill:${skill.name}`)?.description;
+		return skillBanner(skillModel({ path: skill.location, name: skill.name, description, state: "success", explicit: true, body }, theme), expanded, theme);
+	};
+
 	pi.on("session_start", (_event, ctx) => {
 		ctxRef = ctx;
 		sessions.clear();
@@ -325,6 +331,7 @@ export default function piUi(pi: ExtensionAPI): void {
 		if (config.fffSearch) index.open(ctx.cwd, getAgentDir());
 		if (ctx.mode !== "tui") return;
 		(globalThis as Record<symbol, unknown>)[HIDE_THINKING] = hideThinking;
+		(globalThis as Record<symbol, unknown>)[SKILL_BANNER] = renderSkill;
 		applyLive(ctx);
 		watchPointer();
 		// The completer wraps whatever is installed; installing it again on the
@@ -349,6 +356,9 @@ export default function piUi(pi: ExtensionAPI): void {
 		// Left behind, pi would keep asking a model nothing feeds any more.
 		if ((globalThis as Record<symbol, unknown>)[HIDE_THINKING] === hideThinking) {
 			delete (globalThis as Record<symbol, unknown>)[HIDE_THINKING];
+		}
+		if ((globalThis as Record<symbol, unknown>)[SKILL_BANNER] === renderSkill) {
+			delete (globalThis as Record<symbol, unknown>)[SKILL_BANNER];
 		}
 		priorContent.clear();
 		stopWatchingPointer?.();

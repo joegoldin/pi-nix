@@ -1,4 +1,4 @@
-// The @ completer: sessions and files, layered over pi's own.
+// Inline skills, sessions and files, layered over pi's own completer.
 //
 // pi stacks completers by wrapping: each factory receives the one before it.
 // This one answers what it owns and hands everything else down unchanged, so
@@ -27,13 +27,29 @@ function keywordItems(partial: string, sources: CompleterSources): AutocompleteI
 }
 
 const FILE_QUERY = /(?:^|\s)@"?([^\s"]*)$/;
+const SKILL_COMMAND = "skill:";
+
+function inlineSlash(lines: string[], cursorLine: number, cursorCol: number): string | undefined {
+	const before = lines[cursorLine]?.slice(0, cursorCol) ?? "";
+	if (cursorLine === 0 && before.trimStart().startsWith("/")) return undefined;
+	return /(?:^|\s)(\/(?:skill:)?[a-z\d-]*)$/i.exec(before)?.[1];
+}
 
 export function createCompleter(sources: CompleterSources) {
 	return (current: AutocompleteProvider): AutocompleteProvider => ({
-		triggerCharacters: current.triggerCharacters,
-		shouldTriggerFileCompletion: current.shouldTriggerFileCompletion?.bind(current),
+		triggerCharacters: [...new Set([...(current.triggerCharacters ?? []), "/"])],
+		shouldTriggerFileCompletion: (lines, line, col) => !!inlineSlash(lines, line, col) ||
+			(current.shouldTriggerFileCompletion?.(lines, line, col) ?? true),
 
 		async getSuggestions(lines, cursorLine, cursorCol, options): Promise<AutocompleteSuggestions | null> {
+			const slash = inlineSlash(lines, cursorLine, cursorCol);
+			if (slash) {
+				// Ask the existing slash provider for its ranking, descriptions and
+				// registered skills, just as if this token started the prompt.
+				const matches = await current.getSuggestions([slash], 0, slash.length, { ...options, force: false });
+				const items = matches?.items.filter(item => item.value.startsWith(SKILL_COMMAND));
+				if (items?.length) return { prefix: slash, items };
+			}
 			const before = (lines[cursorLine] ?? "").slice(0, cursorCol);
 
 			const ref = referenceAt(before);
@@ -63,6 +79,16 @@ export function createCompleter(sources: CompleterSources) {
 		},
 
 		applyCompletion(lines, cursorLine, cursorCol, item, prefix) {
+			if (item.value.startsWith(SKILL_COMMAND) && inlineSlash(lines, cursorLine, cursorCol) === prefix) {
+				const line = lines[cursorLine] ?? "";
+				const start = cursorCol - prefix.length;
+				const suffix = line.slice(cursorCol).replace(/^[a-z\d-]+/i, "");
+				const applied = current.applyCompletion([prefix], 0, prefix.length, item, prefix);
+				const insert = /^\s/.test(suffix) ? applied.lines[0].trimEnd() : applied.lines[0];
+				const next = [...lines];
+				next[cursorLine] = line.slice(0, start) + insert + suffix;
+				return { lines: next, cursorLine, cursorCol: start + insert.length };
+			}
 			if (/^@session:/.test(item.value)) {
 				const line = lines[cursorLine] ?? "";
 				const start = cursorCol - prefix.length;

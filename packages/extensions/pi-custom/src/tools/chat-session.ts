@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getAgentDir, getMarkdownTheme, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Container, Loader, Markdown, Spacer, Text, matchesKey, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { getAgentDir, getMarkdownTheme, parseSkillBlock, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { skillBanner, skillDocument, skillModel, skillPlain, skillReadPath } from "../ui/skill-card.ts";
 import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply } from "./chat-view.ts";
 
 const RECORD = "pi-custom:chat-reply";
 const MARK = "pi-custom:work-result";
 interface Claim { entryId: string; result?: DisplayReply }
-interface Projected extends ChatTurn { entryId?: string; claimed?: boolean }
+type SkillRead = { id: string; path: string; name?: string; description?: string; body: string; explicit?: boolean };
+interface Projected extends ChatTurn { entryId?: string; claimed?: boolean; skills?: SkillRead[] }
 const textOnly = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.filter(b => b.type === "text").map(b => b.text).join("\n");
 const labels: Record<string, string> = { read: "Read file", find: "Find files", grep: "Search files", bash: "Shell command", edit: "Edit file", write: "Write file", web_fetch: "Fetch page", synthetic_web_search: "Search web", ask_user_question: "Question" };
 const label = (name: string) => Object.hasOwn(labels, name) ? labels[name] : "Tool call";
@@ -18,17 +20,26 @@ export function projectBranch(branch: SessionEntry[], live: boolean): Projected[
 	const turns: Projected[] = [];
 	const replies = new Map<string, { turn: Projected; text: string }>();
 	const tools = new Map<string, Projected["activity"][number]>();
+	const skillReads = new Map<string, { turn: Projected; path: string }>();
 	let current: Projected | undefined;
 	for (const entry of branch) {
 		if (entry.type === "message") {
 			const m = entry.message;
 			if (m.role === "user") {
-				current = { turnId: entry.id, question: textOnly(m.content) || "[Attachment]", activity: [], idle: true };
+				const text = textOnly(m.content);
+				const skill = parseSkillBlock(text);
+				current = { turnId: entry.id, question: skill ? skill.userMessage ?? "" : text || "[Attachment]", activity: [], idle: true };
+				if (skill) current.skills = [{ id: entry.id, path: skill.location, name: skill.name, body: skill.content, explicit: true }];
 				turns.push(current);
 			} else if (current && m.role === "assistant") {
 				if (m.stopReason === "stop") replies.set(entry.id, { turn: current, text: textOnly(m.content) });
 				if (m.stopReason === "error" || m.stopReason === "aborted") current.reply = m.stopReason === "error" ? "The turn failed. See full view for details." : "Cancelled.";
 				for (const b of m.content) if (b.type === "toolCall") {
+					const path = b.name === "read" ? skillReadPath(b.arguments) : undefined;
+					if (path) {
+						skillReads.set(b.id, { turn: current, path });
+						continue;
+					}
 					const fact = { turnId: current.turnId, label: label(b.name), state: "running" as const };
 					current.activity.push(fact);
 					tools.set(b.id, fact);
@@ -36,6 +47,11 @@ export function projectBranch(branch: SessionEntry[], live: boolean): Projected[
 			} else if (m.role === "toolResult") {
 				const fact = tools.get(m.toolCallId);
 				if (fact) fact.state = m.isError ? "failed" : "done";
+				const skill = skillReads.get(m.toolCallId);
+				if (skill) {
+					if (m.isError) skill.turn.activity.push({ turnId: skill.turn.turnId, label: label("read"), state: "failed" });
+					else (skill.turn.skills ??= []).push({ id: entry.id, path: skill.path, ...skillDocument(textOnly(m.content)) });
+				}
 			}
 		} else if ((entry.type === "custom_message" && entry.customType === MARK) || (entry.type === "custom" && entry.customType === RECORD)) {
 			const record = (entry.type === "custom" ? entry.data : entry.details) as Claim | undefined;
@@ -62,6 +78,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	let enabled = settings.chatView === "chat";
 	let live = false;
 	let expanded: string | undefined;
+	const openSkills = new Set<string>();
 	let repaint: (() => void) | undefined;
 	let root: (Container & { entryTarget?(id: string): Component | undefined }) | undefined;
 	let tuiRef: TUI | undefined;
@@ -88,8 +105,25 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 				color: text => themeRef.fg("userMessageText", text),
 				bgColor: text => themeRef.bg("userMessageBg", text),
 			}, { preserveOrderedListMarkers: true, preserveBackslashEscapes: true });
-			root.addChild(question);
-			targets.set(turn.turnId, question);
+			const addSkill = (skill: SkillRead) => {
+				const open = openSkills.has(skill.id);
+				const description = skill.description ?? (skill.explicit ? pi.getCommands().find(command => command.source === "skill" && command.name === `skill:${skill.name}`)?.description : undefined);
+				const body = new Markdown(skillPlain(skill.body), 0, 0, markdown);
+				const card = skillBanner(skillModel({ ...skill, description, state: "success", cwd: ctx.cwd, body: width => [...body.render(width)] }, themeRef), open, themeRef, true);
+				const region = new MouseRegion(card, event => {
+					if (event.type !== "click" || event.button !== "left") return;
+					if (open) openSkills.delete(skill.id); else openSkills.add(skill.id);
+					refresh(ctx); return { handled: true, render: true };
+				});
+				root?.addChild(region);
+				if (skill.explicit && !turn.question) targets.set(turn.turnId, region);
+			};
+			for (const skill of turn.skills ?? []) if (skill.explicit) addSkill(skill);
+			if (turn.question) {
+				root.addChild(question);
+				targets.set(turn.turnId, question);
+			}
+			for (const skill of turn.skills ?? []) if (!skill.explicit) addSkill(skill);
 			if (turn.reply !== undefined) {
 				const { answer, details } = splitChatReply(turn.reply);
 				const component = new Markdown(answer, 1, 1, markdown);
@@ -137,7 +171,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	const key = settings.chatShortcut ?? "alt+shift+c";
 	if (typeof key === "string" && /^(?:(?:ctrl|alt|shift)\+)+[a-z0-9]$/.test(key)) pi.registerShortcut(key as KeyId, { description: "Toggle chat view", ifAvailable: true, handler: toggle });
 	pi.on("session_start", (_e, ctx) => {
-		enabled = settings.chatView === "chat"; apply(ctx); polishLatest(ctx);
+		enabled = settings.chatView === "chat"; openSkills.clear(); apply(ctx); polishLatest(ctx);
 		if (ctx.mode === "tui") unsubscribe = ctx.ui.onEditorInput?.(data => {
 			if (pending && enabled && !live && matchesKey(data, "escape")) { pending.abort.abort(); return { consume: true }; }
 		});
