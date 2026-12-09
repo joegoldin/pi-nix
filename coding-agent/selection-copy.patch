@@ -745,7 +745,7 @@
  		if (this.selectionGranularity === "character") {
  			const table = getTableSelection(sourceLines, selection.start, selection.end);
  			if (table) return copyTableSelection(sourceLines, table) || undefined;
-@@ -1801,6 +1809,9 @@
+@@ -1801,6 +1809,12 @@
  		screen = this.compositeScrollToLastPromptIndicator(screen, nextLayout, width);
  		screen = this.compositeOverlays(screen, width, height);
  		if (screen.length > height) screen = screen.slice(screen.length - height);
@@ -754,6 +754,9 @@
 +		this.selectionScreen = screen;
  		screen = this.applySelection(screen, nextLayout);
  		screen = this.compositeFlashes(screen, width, height);
++		// Keep private metadata in the selection frame only: terminals can render
++		// replacement glyphs when they parse APC payloads containing Unicode.
++		screen = screen.map((line) => line.replace(/\x1b_pi:[^\x1b]*\x1b\\/g, ""));
  
 --- a/packages/tui/test/tui-alt-screen.test.ts
 +++ b/packages/tui/test/tui-alt-screen.test.ts

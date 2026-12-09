@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+process.env.PI_HYPERLINKS = "1";
 const modules = process.argv[2];
 const load = path => import(pathToFileURL(`${modules}/${path}`).href);
 const { createChatViewport } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/chat-viewport.js");
@@ -127,7 +128,8 @@ console.log("sidebar: layout, resize visibility, dock width, source navigation, 
 const { AssistantMessageComponent } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/components/assistant-message.js");
 const { stripTerminalSequences } = await load("@earendil-works/pi-tui/dist/utils.js");
 const transcript = new Container(), view = new ScrollView(transcript, { primary: true, follow: "end" });
-const display = { ...terminal, rows: 12, columns: 60 }, copies = [];
+let output = "";
+const display = { ...terminal, rows: 12, columns: 60, write: data => { output += data; } }, copies = [];
 const screen = new TuiAltScreen(display, false, undefined, {
   scrollToEndIndicator: (_, result) => result ? "↑ Result start" : "↓ Latest",
   copySelection: async text => { copies.push(text); return true; },
@@ -166,8 +168,12 @@ assert.doesNotMatch(draw().join("\n"), /↑ Result start/, "recompute on resize 
 transcript.clear();
 screen.setResultTarget(undefined);
 display.rows = 18;
-mark("Result", "| Title | SQL file |\n|---|---|\n| Deadlines | dated-work.sql |\n| Coverage | sla-health.sql |");
+mark("Result", "Pi’s [guide](https://example.test/guide)\n\n| Title | SQL file |\n|---|---|\n| Deadlines | dated-work.sql |\n| Coverage | sla-health.sql |");
+output = "";
 visibleRows = draw();
+assert.match(output, /Pi’s /, "the terminal receives the visible Unicode text");
+assert.match(output, /\x1b\]8;[^;]*;https:\/\/example\.test\/guide/, "terminal hyperlinks survive");
+assert.doesNotMatch(output, /\x1b_pi:/, "Pi’s private copy metadata never reaches the terminal");
 const rowOf = value => visibleRows.findIndex(line => line.includes(value));
 const drag = (x, y, endX, endY) => {
   mouse(0, x, y);
