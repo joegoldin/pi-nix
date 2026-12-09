@@ -34,7 +34,7 @@ export type EditorBase = new (...args: any[]) => {
 	borderColor: Colour;
 };
 
-export function createPromptEditor(Base: EditorBase, promptColour: () => Colour, decorated = true, voiceColour: DictationColour = (_slot, text) => text, panel?: () => { body: Colour; outline: Colour }) {
+export function createPromptEditor(Base: EditorBase, promptColour: () => Colour, decorated = true, voiceColour: DictationColour = (_slot, text) => text, promptOutline?: () => Colour) {
 	// SAFETY: callers supply the pinned native CustomEditor; real-editor tests cover its editing adapters.
 	const PasteEditor = createRepeatPasteEditor(Base as unknown as PasteEditorBase);
 	class PromptEditor extends createDictationEditor(PasteEditor as Parameters<typeof createDictationEditor>[0], voiceColour) {
@@ -107,8 +107,8 @@ export function createPromptEditor(Base: EditorBase, promptColour: () => Colour,
 		override render(width: number): string[] {
 			this.topBorder = "";
 			this.bottomBorder = "";
-			const paint = this.boxed && decorated ? panel?.() : undefined;
-			const lines = this.renderNative(width, paint?.outline);
+			const outline = this.boxed && decorated ? promptOutline?.() : undefined;
+			const lines = this.renderNative(width, outline);
 			this.selectionRows.clear();
 			if (!this.boxed) return lines;
 			// Native fullscreen copy metadata wraps the border without changing its drawing.
@@ -131,10 +131,9 @@ export function createPromptEditor(Base: EditorBase, promptColour: () => Colour,
 				const line = lines[i];
 				if (!decorated || !line) continue;
 				if (visibleWidth(line) === width && line.startsWith(" ") && line.endsWith(" ")) {
-					const edge = paint ? paint.outline("│") : this.borderColor("│");
-					const body = line.slice(1, -1);
-					lines[i] = edge + (paint?.body(body) ?? body) + edge;
-				} else if (paint) lines[i] = paint.body(line);
+					const edge = (outline ?? this.borderColor)("│");
+					lines[i] = edge + line.slice(1, -1) + edge;
+				}
 			}
 			this.selectionRows.set(top, { line: lines[top]!, start: 0, end: 0, skip: true });
 			this.selectionRows.set(bottom, { line: lines[bottom]!, start: 0, end: 0, skip: true });

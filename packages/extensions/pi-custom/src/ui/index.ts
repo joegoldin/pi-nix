@@ -28,7 +28,6 @@ import { registerChanges } from "./changes.ts";
 import { createCompleter } from "./complete.ts";
 import { loadConfig, saveConfig, type UiConfig } from "./config.ts";
 import { computeBreakdown, ContextView } from "./context.ts";
-import { panelPaint } from "./panel-paint.ts";
 import { createPromptEditor, type EditorBase, sessionAccent, shimmerFrames } from "./editor.ts";
 import { registerDictationBridge } from "./dictation.ts";
 import { Framed } from "./frame.ts";
@@ -302,7 +301,7 @@ export default function piUi(pi: ExtensionAPI): void {
 			() => ctx.ui.theme.getThinkingBorderColor(pi.getThinkingLevel()),
 			config.promptIcon,
 			(slot, text) => ctx.ui.theme.fg(slot === "provisional" ? "muted" : slot === "shimmer" ? "accent" : slot, text),
-			() => ({ body: panelPaint(ctx.ui.theme, "borderMuted").body, outline: text => ctx.ui.theme.fg("customMessageLabel", text) }),
+			() => text => ctx.ui.theme.fg("customMessageLabel", text),
 		);
 		editor?.interruptDictation();
 		ctx.ui.setEditorComponent((tui, theme, keybindings) => (editor = new Editor(tui, theme, keybindings)) as never);

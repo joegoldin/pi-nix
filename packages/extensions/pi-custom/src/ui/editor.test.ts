@@ -60,14 +60,14 @@ test("native bracketed-paste buffering and normalization still apply", () => {
 	expect(target.getText()).toBe(`${long}\n    end`);
 });
 
-test("fullscreen copying omits the prompt frame and gutter, not typed decoration or indentation", async () => {
+test("fullscreen prompt keeps an unfilled outline and copies only typed text", async () => {
 	const { TuiAltScreen } = await import("@earendil-works/pi-tui");
 	const copied: string[] = [];
 	const terminal = { columns: 80, rows: 40, write() {}, hideCursor() {}, showCursor() {}, moveBy() {}, setCursorPosition() {}, clearLine() {}, clearFromCursor() {} };
 	const tui = new TuiAltScreen(terminal as never, false, undefined, { copySelection: async (text) => { copied.push(text); return true; } });
 	tui.requestRender = () => {};
-	const purple = "\x1b[38;2;177;98;134m", paper = "\x1b[48;2;41;40;38m";
-	const Prompt = createPromptEditor(CustomEditor as never, () => identity, true, undefined, () => ({ outline: s => purple + s + "\x1b[39m", body: s => paper + s + "\x1b[49m" }));
+	const purple = "\x1b[38;2;177;98;134m";
+	const Prompt = createPromptEditor(CustomEditor as never, () => identity, true, undefined, () => s => purple + s + "\x1b[39m");
 	const target = new Prompt(tui, { borderColor: identity, selectList: {} }, { matches: () => false }) as unknown as CustomEditor;
 	target.setText("hello │ world\n  indented ❯ text");
 	tui.addChild(target);
@@ -80,12 +80,11 @@ test("fullscreen copying omits the prompt frame and gutter, not typed decoration
 	internals.selectionFocus = { row: 3, col: 79 };
 	const native = (TuiAltScreen.prototype as any).getActiveSelectionText.call(tui);
 	expect(tui.getScreenLines()[0]).toContain("╭");
-	for (const i of [0, 3]) {
-		expect(tui.getScreenLines()[i]).toContain(purple);
-		expect(tui.getScreenLines()[i]).not.toContain("\x1b[48;");
+	for (const line of tui.getScreenLines().slice(0, 4)) {
+		expect(line).toContain(purple);
+		expect(line).not.toMatch(/\x1b\[(?:4[0-8]|10[0-7])(?:[;m])/);
 	}
 	expect(tui.getScreenLines()[0]).not.toContain("Message");
-	expect(tui.getScreenLines()[1]).toContain(paper);
 	expect(tui.getScreenLines()[3]).toContain("╰");
 	expect(native).toBe("hello │ world\n  indented ❯ text");
 	await tui.copyActiveSelectionToClipboard();
