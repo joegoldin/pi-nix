@@ -27,6 +27,20 @@ def wrap(text, width):
     return textwrap.wrap(text, width, replace_whitespace=False, break_on_hyphens=False) or ['']
 
 
+def tool_summary(description, width):
+    prefix = '  ⎿  '
+    available = width - len(prefix)
+    hint = ''
+    if available >= 105:
+        hint = ' · Ctrl+O to expand'
+    elif available >= 49:
+        hint = ' · Ctrl+O'
+    preview = textwrap.shorten(description, min(85, available - len(hint)), placeholder='…')
+    if preview.endswith('.…'):
+        preview = preview[:-2] + '…'
+    return prefix + preview + hint
+
+
 def draw_panel(panel, width, palette, tick=0):
     title, tone, shape, live, body = panel
     if shape in ('chat-user', 'chat-assistant'):
@@ -38,13 +52,16 @@ def draw_panel(panel, width, palette, tick=0):
         tone = 'warn'
     bg, fg, accent = palette['bg'], palette['fg'], palette[tone]
     strong = shape == 'result' or attention
-    plain = shape == 'plain'
+    tool = shape in ('tool-folded', 'tool-open')
+    plain = shape == 'plain' or tool
     verdict = shape == 'result' and tone in ('ok', 'bad')
-    amount = 0 if plain else .105
-    fill = mix(bg, accent, amount)
+    # Expanded tool cards use the shared neutral panel, not a success tint.
+    amount = .105 if shape == 'tool-open' or not plain else 0
+    fill_ink = fg if tool else accent
+    fill = mix(bg, fill_ink, amount)
     while contrast(fill, fg) < 4.5 and amount > 0:
         amount = max(0, amount - .04)
-        fill = mix(bg, accent, amount)
+        fill = mix(bg, fill_ink, amount)
     edge = readable(mix(bg, accent, .71), fill, fg, 3) if strong else mix(fill, accent, .68)
     roles = {key: readable(value, fill, fg) for key, value in palette.items() if key != 'bg'}
     roles['muted'] = readable(mix(fill, fg, .68), fill, fg)
@@ -65,10 +82,17 @@ def draw_panel(panel, width, palette, tick=0):
         phase = tick % (len(text)+6)
         label = paint('⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[phase % 10]+' ', roles['accent'], not plain) + ''.join(
             paint(ch, roles['accent'] if abs(i-phase+3)<3 else roles['muted'], not plain or i==phase-3) for i,ch in enumerate(text))
+    elif tool:
+        label = paint(text[:1], roles[tone]) + paint(text[1:], fg, True)
     else:
         label = paint(text, roles[tone], True)
     n = len(text) + (2 if live else 0)
     rows = [label + RESET] if plain else [band + paint(tl+h,edge) + paper + ' ' + label + ' ' + band + paint(h*(width-5-n)+tr,edge) + RESET]
+    if shape == 'tool-folded':
+        rows.append(paint(tool_summary(body, inner), roles['muted']) + RESET)
+        return rows
+    if shape == 'tool-open':
+        rows[0] = paper + label + ' ' * (inner - n) + RESET
     for source in body.splitlines():
         role, sep, content = source.partition('|')
         if not sep:
@@ -79,8 +103,14 @@ def draw_panel(panel, width, palette, tick=0):
             rows.extend(rgb(button, True) + paint(' ' + text + ' ', ink, True) + paper + RESET
                         for text in wrap(content, inner - 2))
             continue
-        for text in wrap(content, inner):
-            if plain:
+        if tool:
+            lines = textwrap.wrap(content, inner, subsequent_indent='     ', break_on_hyphens=False) or ['']
+        else:
+            lines = wrap(content, inner)
+        for text in lines:
+            if shape == 'tool-open':
+                rows.append(paper + paint(padded(text), fg if role == 'key' else roles[role], role == 'key') + RESET)
+            elif plain:
                 rows.append(paint(text, roles[role], role == 'key') + RESET)
             else:
                 selected = rgb(mix(fill, palette['choice'], .12), True) if role == 'sel' else paper

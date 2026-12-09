@@ -24,6 +24,20 @@ def chat_disclosure_specimen(footer):
             ('Every hour had 300 assigned plans.', 'fg', 'chat-assistant', False,
              CHAT_ANSWER + '\n\n' + footer)]
 
+SKILL_CARD = '● Skill(finishing-a-development-branch)'
+SKILL_PATH = '~/.agents/skills/finishing-a-development-branch/SKILL.md'
+SKILL_DESCRIPTION = (
+    'Integrate or retire a finished branch or jj stack and manage GitHub PR descriptions. '
+    'Use when opening a PR, editing its description or attaching screenshots, merging, '
+    'discarding a branch, or cleaning up its workspace.'
+)
+SKILL_BODY = (
+    '\n'
+    'key|     Finishing a Development Branch\n'
+    '     Keep PR screenshots and Markdown drafts outside the worktree.\n'
+    '     Publish images with gh pr create or gh pr edit and --attach.'
+)
+
 PAGES = [('Work',
   'Results and checkpoints',
   [('Result · Succeeded',
@@ -537,4 +551,12 @@ PAGES = [('Work',
   chat_disclosure_specimen('choice|[+ Show details]')),
  ('Chat',
   'Disclosure C2 · Short text toggle open',
-  chat_disclosure_specimen('choice|[- Hide details]\n' + CHAT_CHECKS))]
+  chat_disclosure_specimen('choice|[- Hide details]\n' + CHAT_CHECKS)),
+ ('Skills',
+  'A · Transcript card',
+  [(SKILL_CARD, 'ok', 'tool-folded', False, SKILL_DESCRIPTION),
+   (SKILL_CARD, 'ok', 'tool-open', False,
+    f'muted|  ⎿  {SKILL_PATH}\n' + SKILL_BODY),
+   (SKILL_CARD, 'ok', 'tool-open', False,
+    'muted|  ⎿  Loaded via /skill:finishing-a-development-branch\n'
+    f'muted|     {SKILL_PATH}\n' + SKILL_BODY)])]
