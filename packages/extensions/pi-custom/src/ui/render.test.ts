@@ -38,7 +38,7 @@ function setup(config: Partial<UiConfig> = {}) {
 	};
 	const contexts = new Map<string, RenderContextLike>();
 	/** A tool row as pi drives it: renderResult records, renderCall draws. */
-	function row(id: string, command: string, output: string, opts: { isError?: boolean; expanded?: boolean; details?: unknown } = {}) {
+	function row(id: string, command: string, output: string, opts: { isError?: boolean; expanded?: boolean; isPartial?: boolean; details?: unknown } = {}) {
 		const r = cardRenderers("bash", deps);
 		const context: RenderContextLike = {
 			args: { command },
@@ -46,12 +46,12 @@ function setup(config: Partial<UiConfig> = {}) {
 			state: {},
 			cwd: "/repo",
 			expanded: opts.expanded ?? false,
-			isPartial: false,
+			isPartial: opts.isPartial ?? false,
 			isError: opts.isError ?? false,
 			invalidate: () => repaints++,
 		};
 		contexts.set(id, context);
-		r.renderResult?.({ content: [{ type: "text", text: output }], details: opts.details }, { expanded: context.expanded, isPartial: false }, theme, context);
+		r.renderResult?.({ content: [{ type: "text", text: output }], details: opts.details }, { expanded: context.expanded, isPartial: context.isPartial }, theme, context);
 		return r.renderCall?.(context.args, theme, context) as {
 			render(width: number): string[];
 			handleMouse(event: TuiMouseEvent): { handled?: boolean; render?: boolean } | undefined;
@@ -406,7 +406,16 @@ describe("recorded provenance", () => {
 		const first = row("build", "make", "Built", {details:{piBashBatch:{index:0,count:2}}});
 		const last = row("test", "make test", "2 passed", {details:{piBashBatch:{index:1,count:2}}});
 		expect(first.render(70).map(strip).join("\n")).toMatch(/Ran in parallel · 2 Bash calls[\s\S]*├─/);
-		expect(last.render(70).map(strip).join("\n")).toContain("└─");
+		expect(last.render(70).map(strip).join("\n")).toContain("╰─");
 		expect(row("solo", "make", "Built").render(70).map(strip).join("\n")).not.toContain("parallel");
+	});
+
+	it("closes the batch guide on the running last command before it has output", () => {
+		const { row } = setup();
+		const first = row("build", "make", "", { isPartial: true, details: { piBashBatch: { index: 0, count: 2 } } });
+		const last = row("test", "make test", "", { isPartial: true, details: { piBashBatch: { index: 1, count: 2 } } });
+		expect(first.render(70).map(strip)).toEqual(["Running in parallel · 2 Bash calls", "  ├─ ● Bash(make)"]);
+		expect(last.render(70).map(strip)).toEqual(["  ╰─ ● Bash(make test)"]);
+		expect(row("solo", "pwd", "", { isPartial: true }).render(70).map(strip)).toEqual(["● Bash(pwd)"]);
 	});
 });

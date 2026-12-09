@@ -238,20 +238,23 @@ class LiveCard {
 		if (plan.thinking?.length) rows.push(...this.thoughts(plan.thinking, backgrounds, w));
 		if (plan.card) {
 			const run = plan.inPanel ? this.runs(config)?.model.runOf(this.context.toolCallId) : undefined;
-			const info = this.context.state.piUi?.result?.details as { piBashBatch?: {index:number; count:number} } | undefined;
+			const record = this.context.state.piUi;
+			const info = record?.result?.details as { piBashBatch?: {index:number; count:number} } | undefined;
 			const batch = !run && this.toolName === "bash" ? info?.piBashBatch : undefined;
 			const groupedReads = !!run && run.calls.length > 1 && run.calls.every(call => call.toolName === "read");
 			const guided = (groupedReads || !!batch) && w > 6;
 			if (batch?.index === 0) {
-				rows.push(truncateToWidth(this.theme.fg("dim", `Ran in parallel · ${batch.count} Bash calls`),w,"…"));
+				const status = record?.isPartial ? "Running" : "Ran";
+				rows.push(truncateToWidth(this.theme.fg("dim", `${status} in parallel · ${batch.count} Bash calls`), w, "…"));
 				this.selectionRows.push(undefined);
 			}
 			if (guided && (batch ? batch.index > 0 : run?.id !== this.context.toolCallId)) this.spacerGuide = this.theme.fg("dim", "  │");
 			const start = rows.length;
 			const card = this.card(config, plan.inPanel, backgrounds, guided ? w - 5 : w, singleton);
 			const last = batch ? batch.index === batch.count - 1 : run?.calls.at(-1)?.id === this.context.toolCallId;
+			const end = batch ? "  ╰─ " : "  └─ ";
 			for (const [i,line] of card.entries()) {
-				const prefix = guided ? (i ? (last ? "     " : "  │  ") : (last ? "  └─ " : "  ├─ ")) : "";
+				const prefix = guided ? (i ? (last ? "     " : "  │  ") : (last ? end : "  ├─ ")) : "";
 				rows.push(prefix ? this.theme.fg("dim", prefix) + line : line);
 				const mapped = this.selectionRows[start+i];
 				if (mapped && prefix) this.selectionRows[start+i] = {...mapped, start:mapped.start+prefix.length,line:rows[start+i]!};

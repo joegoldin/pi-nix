@@ -267,26 +267,36 @@
  
  	for (const toolCall of toolCalls) {
  		await emit({
-@@ -619,6 +620,7 @@
+@@ -619,6 +620,16 @@
  			continue;
  		}
  
 +		const index = finalizedCalls.length;
  		finalizedCalls.push(async () => {
++			// Announce actual dispatch after preparation, and keep the guide through streaming and replay.
++			const piBashBatch = bashBatch && finalizedCalls.every(entry => typeof entry === "function")
++				? {index, count:toolCalls.length}
++				: undefined;
++			const withBatch = (result: AgentToolResult<any>): AgentToolResult<any> => piBashBatch
++				? {...result, details: {...result.details, piBashBatch}}
++				: result;
++			const update = emitToolExecutionUpdate(toolCall, emit);
++			if (piBashBatch && !signal?.aborted) await update(withBatch({content: [], details: {}}));
  			if (signal?.aborted) {
  				const finalized = {
-@@ -638,6 +640,10 @@
+@@ -632 +643,2 @@
+-			const executed = await executePreparedToolCall(preparation, signal, emitToolExecutionUpdate(toolCall, emit));
++			const executed = await executePreparedToolCall(preparation, signal,
++				piBashBatch ? partial => update(withBatch(partial)) : update);
+@@ -638,6 +650,7 @@
  				config,
  				signal,
  			);
-+			// Describe the actual parallel dispatch, not consecutive Bash rows in the transcript.
-+			if (bashBatch && finalizedCalls.every(entry => typeof entry === "function")) {
-+				finalized.result = {...finalized.result, details: {...finalized.result.details, piBashBatch: {index, count:toolCalls.length}}};
-+			}
++			if (piBashBatch) finalized.result = withBatch(finalized.result);
  			await emitToolExecutionEnd(finalized, emit);
  			return finalized;
  		});
-@@ -753,6 +759,7 @@
+@@ -753,6 +766,7 @@
  			}
  			if (beforeResult?.block) {
  				const result = createErrorToolResult(beforeResult.reason || "Tool execution was blocked");
