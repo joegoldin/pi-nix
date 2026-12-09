@@ -11,13 +11,13 @@ import termios
 import textwrap
 import tty
 
-from palette import ESC, RESET, GRUVBOX, LIGHT, contrast, mix, probe, readable, rgb
+from palette import ESC, RESET, GRUVBOX, LIGHT, PI_DARK_USER_BG, contrast, mix, probe, readable, rgb
 from catalog import PAGES
 
 PALETTES = (
     ('Gruvbox Dark Hard', GRUVBOX | {'choice': (131,165,152), 'context': (211,134,155), 'bad': (251, 73, 52)}),
     ('Light example', LIGHT | {'choice': (49,92,159), 'context': (123,74,136), 'bad': (160, 49, 41)}),
-    ('Cool dark', {'bg': (24, 28, 40), 'fg': (225, 231, 242), 'accent': (106, 193, 187), 'choice': (133,168,239), 'context': (190,157,216),
+    ('Cool dark', {'bg': (24, 28, 40), 'userBg': PI_DARK_USER_BG, 'fg': (225, 231, 242), 'accent': (106, 193, 187), 'choice': (133,168,239), 'context': (190,157,216),
                    'ok': (123, 203, 156), 'bad': (247, 126, 145), 'warn': (242, 191, 105)}),
 )
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -29,6 +29,10 @@ def wrap(text, width):
 
 def draw_panel(panel, width, palette, tick=0):
     title, tone, shape, live, body = panel
+    if shape in ('chat-user', 'chat-assistant'):
+        return draw_chat_message(panel, width, palette, tick)
+    if isinstance(title, tuple):
+        title = title[(tick // 36) % len(title)]
     attention = title in {'Goal · Your turn', 'Approval needed', 'Review d1'} or title.startswith('Question ·')
     if attention:
         tone = 'warn'
@@ -69,6 +73,12 @@ def draw_panel(panel, width, palette, tick=0):
         role, sep, content = source.partition('|')
         if not sep:
             role, content = 'fg', source
+        if plain and role == 'button':
+            button = mix(fill, palette['choice'], .20)
+            ink = readable(palette['choice'], button, fg)
+            rows.extend(rgb(button, True) + paint(' ' + text + ' ', ink, True) + paper + RESET
+                        for text in wrap(content, inner - 2))
+            continue
         for text in wrap(content, inner):
             if plain:
                 rows.append(paint(text, roles[role], role == 'key') + RESET)
@@ -80,6 +90,15 @@ def draw_panel(panel, width, palette, tick=0):
     if not plain:
         rows.append(band + paint(bl + h * (width - 2) + br, edge) + RESET)
     return rows
+
+
+def draw_chat_message(panel, width, palette, tick):
+    title, tone, shape, live, body = panel
+    bg = palette['userBg'] if shape == 'chat-user' else palette['bg']
+    paper = rgb(bg, True)
+    lines = draw_panel((title, tone, 'plain', live, body), width - 4, palette | {'bg': bg}, tick)
+    return [paper + '  ' + line.removesuffix(RESET) + ' ' * (width - 2 - len(ANSI.sub('', line))) + RESET
+            for line in lines]
 
 
 def draw_body(index, width, palette, tick=0):

@@ -7,8 +7,11 @@ import time
 
 ESC = '\x1b'
 RESET = ESC + '[0m'
-GRUVBOX = {'bg': (29, 32, 33), 'fg': (235, 219, 178), 'accent': (142, 192, 124), 'ok': (184, 187, 38), 'warn': (250, 189, 47)}
-LIGHT = {'bg': (250, 248, 244), 'fg': (45, 45, 45), 'accent': (24, 101, 143), 'ok': (54, 105, 67), 'warn': (155, 79, 27)}
+# Resolved from Pi's built-in dark and light userMessageBg tokens.
+PI_DARK_USER_BG = (33, 59, 73)
+PI_LIGHT_USER_BG = (223, 231, 236)
+GRUVBOX = {'bg': (29, 32, 33), 'userBg': PI_DARK_USER_BG, 'fg': (235, 219, 178), 'accent': (142, 192, 124), 'ok': (184, 187, 38), 'warn': (250, 189, 47)}
+LIGHT = {'bg': (250, 248, 244), 'userBg': PI_LIGHT_USER_BG, 'fg': (45, 45, 45), 'accent': (24, 101, 143), 'ok': (54, 105, 67), 'warn': (155, 79, 27)}
 
 
 def probe(fd):

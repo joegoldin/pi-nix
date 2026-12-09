@@ -1,4 +1,29 @@
 """Offline specimens. Each component appears in one domain; live is explicit."""
+CHAT_QUESTION = 'How many plans would have passed the filter each hour?'
+CHAT_ANSWER = (
+    'The monthly filter would have hidden most of them at publication.\n\n'
+    'fg|  Time (Central) │ Assigned │ Passed filter\n'
+    'fg|  ───────────────┼──────────┼──────────────\n'
+    'fg|  8 a.m.         │      300 │             9\n'
+    'fg|  9 a.m.         │      300 │             9\n'
+    'fg|  10 a.m.        │      300 │             3\n'
+    'fg|  11 a.m.        │      300 │             0\n\n'
+    'The live count can change after publication.\n'
+    'choice|Open the unfiltered dashboard'
+)
+CHAT_DISCLOSURE = 'What I checked · Published batches and audit records'
+CHAT_CHECKS = (
+    '  Compared each published batch with audit records at its publication time.\n'
+    '  Counted reviews on any plan on the account, as the filter does.\n'
+    '  Could not verify the live count at the moment the dashboard was opened.'
+)
+
+
+def chat_disclosure_specimen(footer):
+    return [('You', 'context', 'chat-user', False, CHAT_QUESTION),
+            ('Every hour had 300 assigned plans.', 'fg', 'chat-assistant', False,
+             CHAT_ANSWER + '\n\n' + footer)]
+
 PAGES = [('Work',
   'Results and checkpoints',
   [('Result · Succeeded',
@@ -428,4 +453,88 @@ PAGES = [('Work',
     'choice|Blue    · interactive choices and navigation\n'
     'context|Violet  · supporting context and references\n'
     'fg|Neutral · ordinary content\n'
-    'muted|Diffs use + and − for edits, not success and failure.')])]
+    'muted|Diffs use + and − for edits, not success and failure.')]),
+ ('Chat',
+  'One live status',
+  [('You', 'context', 'plain', False, 'Did the legacy redirect keep the filter?'),
+   ('Tracing the dashboard redirect', 'accent', 'plain', True, ''),
+   ('Status behavior', 'fg', 'plain', False,
+    'muted|The same spinner row changes from “Checking the published batch” to'
+    '\nmuted|“Tracing the dashboard redirect”. No trail of old statuses is left behind.'
+    '\nmuted|The row disappears when the answer is ready.')]),
+ ('Chat',
+  'A · Evidence after the answer',
+  [('You', 'context', 'plain', False, 'Did the legacy redirect keep the filter?'),
+   ('The redirect dropped the filter.', 'fg', 'plain', False,
+    'The monthly filter hid most of the assigned plans. The redirect did not carry it over.'
+    '\nchoice|Open the unfiltered dashboard'
+    '\n\nmuted|▸ What I checked'),
+   ('Expanded state', 'fg', 'plain', False,
+    'muted|▾ What I checked\n'
+    '  Compared the 11 a.m. batch with audit records: 300 assigned, 0 passed the filter.\n'
+    '  Checked the deployed redirect: it drops the query string.\n'
+    '  Could not verify where the filter was added.')]),
+ ('Chat',
+  'B · Evidence before the answer',
+  [('You', 'context', 'plain', False, 'Did the legacy redirect keep the filter?'),
+   ('What I checked', 'fg', 'box', False,
+    '  Compared the 11 a.m. batch with audit records: 300 assigned, 0 passed the filter.\n'
+    '  Checked the deployed redirect: it drops the query string.\n'
+    '  Could not verify where the filter was added.\n'
+    'muted|▾ Collapse'),
+   ('The redirect dropped the filter.', 'fg', 'plain', False,
+    'The monthly filter hid most of the assigned plans. The redirect did not carry it over.'
+    '\nchoice|Open the unfiltered dashboard')]),
+ ('Chat',
+  'C · Answer and table, sources tucked away',
+  [('You', 'context', 'plain', False, CHAT_QUESTION),
+   ('Every hour had 300 assigned plans.', 'fg', 'plain', False,
+    CHAT_ANSWER + '\n\nmuted|▸ ' + CHAT_DISCLOSURE)]),
+ ('Chat',
+  'Combined 1/3 · Working',
+  [('You', 'context', 'chat-user', False, CHAT_QUESTION),
+   (('Checking published batches', 'Comparing audit timestamps'), 'accent', 'chat-assistant', True, '')]),
+ ('Chat',
+  'Combined 2/3 · Answer',
+  [('You', 'context', 'chat-user', False, CHAT_QUESTION),
+   ('Every hour had 300 assigned plans.', 'fg', 'chat-assistant', False,
+    CHAT_ANSWER + '\n\nmuted|▸ ' + CHAT_DISCLOSURE)]),
+ ('Chat',
+  'Combined 3/3 · What I checked',
+  [('You', 'context', 'chat-user', False, CHAT_QUESTION),
+   ('Every hour had 300 assigned plans.', 'fg', 'chat-assistant', False,
+    CHAT_ANSWER + '\n\nmuted|▾ ' + CHAT_DISCLOSURE + '\n' + CHAT_CHECKS)]),
+ ('Chat',
+  'Alternating backgrounds · Two turns',
+  [('You', 'context', 'chat-user', False, 'Did the legacy redirect keep the filter?'),
+   ('The redirect dropped the filter.', 'fg', 'chat-assistant', False,
+    'It dropped the entire query string. I couldn’t verify where the filter was added.'
+    '\nmuted|▸ What I checked · Deployed redirect'),
+   ('You', 'context', 'chat-user', False, CHAT_QUESTION),
+   ('Every hour had 300 assigned plans.', 'fg', 'chat-assistant', False,
+    CHAT_ANSWER + '\n\nmuted|▸ ' + CHAT_DISCLOSURE)]),
+ ('Chat',
+  'Disclosure A · Compact button',
+  chat_disclosure_specimen('choice|[ What I checked  ▾ ]')),
+ ('Chat',
+  'Disclosure A · Open',
+  chat_disclosure_specimen('choice|[ What I checked  ▴ ]\n' + CHAT_CHECKS)),
+ ('Chat',
+  'Disclosure B · Named sources',
+  chat_disclosure_specimen('muted|Sources: Published batches and audit records\n'
+                           'choice|Show evidence  ▾')),
+ ('Chat',
+  'Disclosure C · Inline link',
+  chat_disclosure_specimen('choice|+ Show verification details')),
+ ('Chat',
+  'Disclosure A2 · Filled button',
+  chat_disclosure_specimen('button|What I checked  ▾')),
+ ('Chat',
+  'Disclosure A2 · Filled button open',
+  chat_disclosure_specimen('button|What I checked  ▴\n' + CHAT_CHECKS)),
+ ('Chat',
+  'Disclosure C2 · Short text toggle',
+  chat_disclosure_specimen('choice|[+ Show details]')),
+ ('Chat',
+  'Disclosure C2 · Short text toggle open',
+  chat_disclosure_specimen('choice|[- Hide details]\n' + CHAT_CHECKS))]
