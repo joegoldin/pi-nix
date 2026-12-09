@@ -45,3 +45,24 @@
  				continue;
  			}
  			next.push(character);
+--- a/packages/coding-agent/src/core/extensions/types.ts
++++ b/packages/coding-agent/src/core/extensions/types.ts
+@@ -1198,6 +1198,8 @@
+ 
+ /** Fired when user input is received, before agent processing */
+ export interface InputEvent {
++	/** True only while the input text is unchanged from the interactive submission. */
++	unmodifiedInteractiveInput?: boolean;
+ 	type: "input";
+ 	/** The input text */
+ 	text: string;
+--- a/packages/coding-agent/src/core/extensions/runner.ts
++++ b/packages/coding-agent/src/core/extensions/runner.ts
+@@ -1549,6 +1549,7 @@
+ 				try {
+ 					const event: InputEvent = {
+ 						type: "input",
++						unmodifiedInteractiveInput: source === "interactive" && currentText === text,
+ 						text: currentText,
+ 						images: currentImages,
+ 						source,

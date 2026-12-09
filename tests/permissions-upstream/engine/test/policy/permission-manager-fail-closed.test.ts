@@ -31,6 +31,17 @@ const bashCheck = {
 };
 
 describe("PermissionManager fail-closed clamp on invalid non-global scope", () => {
+  it("only marks the unconfigured skill fallback as eligible for explicit submission", () => {
+    const skill = { kind: "tool" as const, surface: "skill", input: { name: "brainstorming" } };
+    expect(makeManager({}).check(skill)).toMatchObject({ state: "ask", defaultSkillAsk: true });
+    for (const manager of [
+      makeManager({ project: { invalid: true } }),
+      makeManager({ global: { permission: { "*": "ask" } } }),
+      makeManager({ global: { permission: { skill: { brainstorming: "ask" } } } }),
+      makeManager({ project: { permission: { skill: "deny" } } }),
+    ]) expect(manager.check(skill).defaultSkillAsk).toBeUndefined();
+  });
+
   it("floors a lower-scope allow to ask when a project scope is invalid", () => {
     const manager = makeManager({
       global: { permission: { bash: "allow" } },

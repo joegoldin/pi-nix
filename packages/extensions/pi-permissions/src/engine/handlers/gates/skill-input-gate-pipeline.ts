@@ -58,6 +58,7 @@ export class SkillInputGatePipeline {
     agentName: string | null,
     notifier: GateNotifier,
     runner: GateRunner,
+    explicitSubmission = false,
   ): Promise<GateOutcome> {
     const check = this.inputs.checkPermission(
       "skill",
@@ -68,7 +69,9 @@ export class SkillInputGatePipeline {
       notifier.warn(formatSkillDenyNotice(skillName, agentName));
     }
     return runner.run(
-      describeSkillInputGate(skillName, agentName, check),
+      describeSkillInputGate(skillName, agentName,
+        explicitSubmission && check.state === "ask" && check.defaultSkillAsk
+          ? { ...check, state: "allow" } : check),
       agentName,
     );
   }

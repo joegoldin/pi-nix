@@ -24,6 +24,8 @@ import { toRecord } from "../value-guards";
 /** Minimal subset of InputEvent used by handleInput. */
 interface InputPayload {
   text: string;
+  source?: string;
+  unmodifiedInteractiveInput?: boolean;
 }
 
 /**
@@ -100,6 +102,7 @@ export class PermissionGateHandler {
       agentName,
       notifier,
       this.runner,
+      ctx.mode === "tui" && event.source === "interactive" && event.unmodifiedInteractiveInput === true,
     );
     return outcome.action === "block"
       ? { action: "handled" }

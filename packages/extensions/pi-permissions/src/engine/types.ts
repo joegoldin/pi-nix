@@ -60,6 +60,8 @@ export type BashCommandContext =
 export type FloorExemption = "core-reader" | "execution-modifier";
 
 export interface PermissionCheckResult {
+  /** The built-in skill fallback is eligible for a single explicit user invocation. */
+  defaultSkillAsk?: true;
   toolName: string;
   state: PermissionState;
   /** Custom denial reason from a deny-with-reason pattern, when present. */

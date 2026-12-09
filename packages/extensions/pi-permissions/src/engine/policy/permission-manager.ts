@@ -346,7 +346,7 @@ export class PermissionManager implements ScopedPermissionManager {
     intent: ResolvedAccessIntent,
     sessionRules?: Ruleset,
   ): PermissionCheckResult {
-    const { composedRules } = this.resolvePermissions(intent.agentName);
+    const { composedRules, failClosedScopes } = this.resolvePermissions(intent.agentName);
     const composedWithSession: Ruleset = sessionRules?.length
       ? [...composedRules, ...sessionRules]
       : composedRules;
@@ -400,7 +400,7 @@ export class PermissionManager implements ScopedPermissionManager {
       intent.input,
       this.loader.getConfiguredMcpServerNames(),
     );
-    return buildCheckResult(
+    const check = buildCheckResult(
       surface,
       values,
       resultExtras,
@@ -409,6 +409,11 @@ export class PermissionManager implements ScopedPermissionManager {
       fullRules,
       this.flavor,
     );
+    if (surface === "skill" && check.state === "ask" && check.origin === "builtin" &&
+        check.matchedPattern === undefined && failClosedScopes.length === 0) {
+      return { ...check, defaultSkillAsk: true };
+    }
+    return check;
   }
 }
 

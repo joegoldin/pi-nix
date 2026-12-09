@@ -55,6 +55,21 @@ describe("extractSkillNameFromInput", () => {
 // ── handleInput ───────────────────────────────────────────────────────────
 
 describe("handleInput", () => {
+  it.each(["/skill:brainstorming with me", "Read this and /skill:brainstorming with me"]) (
+    "accepts one unmodified interactive submission without asking again: %s", async text => {
+      const { handler, prompter } = makeHandler({ session: {
+        checkPermission: vi.fn().mockReturnValue({ state: "ask", defaultSkillAsk: true }),
+      } });
+      const ctx = makeCtx({ mode: "tui" });
+      const event = { text, source: "interactive", unmodifiedInteractiveInput: true };
+      expect(await handler.handleInput(event, ctx)).toEqual({ action: "continue" });
+      expect(prompter.escalate).not.toHaveBeenCalled();
+      await handler.handleInput({ ...event, unmodifiedInteractiveInput: false }, ctx);
+      await handler.handleInput({ ...event, source: "extension" }, ctx);
+      await handler.handleInput(event, makeCtx({ mode: "rpc" }));
+      expect(prompter.escalate).toHaveBeenCalledTimes(3);
+    },
+  );
   it("activates session with ctx", async () => {
     const ctx = makeCtx();
     const { handler, forwarding } = makeHandler();
