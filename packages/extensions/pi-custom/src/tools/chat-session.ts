@@ -96,7 +96,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	function stopLoader() { loader?.stop(); loader = undefined; }
 	function refresh(ctx: ExtensionContext) {
 		if (!root || !tuiRef) return;
-		const markdown = getMarkdownTheme();
+		const markdown = getMarkdownTheme(ctx.cwd);
 		const turns = projectBranch(ctx.sessionManager.getBranch(), live);
 		root.clear(); targets.clear();
 		if (!turns.some(turn => !turn.idle)) stopLoader();

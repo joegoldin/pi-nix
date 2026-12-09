@@ -19,42 +19,58 @@ diff --git a/packages/tui/src/components/markdown.ts b/packages/tui/src/componen
  					} else {
  						// Fallback: print URL in parentheses when text differs from href.
  						// Compare raw token.text (not styled) against href for the equality check.
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -7,6 +7,7 @@
- import * as fs from "node:fs";
- import * as os from "node:os";
- import * as path from "node:path";
-+import { pathToFileURL } from "node:url";
- import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
- import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
- import {
-@@ -1548,8 +1549,27 @@
- 	}
+@@ -1558,7 +1558,7 @@
  
  	private getMarkdownThemeWithSettings(): MarkdownTheme {
-+		// A resumed session can belong to a different directory than process.cwd().
-+		const cwd = pathToFileURL(`${this.sessionManager.getCwd()}${path.sep}`);
  		return {
- 			...getMarkdownTheme(),
-+			resolveLink: (href) => {
-+				// Leave document anchors and non-local URIs to their own handlers.
-+				if (!href || /^(?:[?#]|\/\/|\\)/.test(href)) return href;
-+				const explicitFile = /^file:\/\/(?:localhost)?\//i.test(href);
-+				if (!explicitFile && /^[a-z][a-z\d+.-]*:/i.test(href)) return href;
-+				const homeRelative = href.startsWith("~/");
-+				const base = homeRelative ? pathToFileURL(`${os.homedir()}${path.sep}`) : cwd;
-+				// Backslashes in POSIX filenames are not URL path separators.
-+				const unresolved = homeRelative ? href.slice(2) : href;
-+				const url = new URL(path.sep === "/" ? unresolved.replaceAll("\\", "%5C") : unresolved, base);
-+				const position = /^#L([1-9]\d*)(?:C([1-9]\d*))?(?:-L[1-9]\d*(?:C[1-9]\d*)?)?$/.exec(url.hash);
-+				if (!position || url.search || url.pathname.endsWith("/")) return explicitFile ? href : url.href;
-+				// Zed reads the position from the path; a fragment becomes part of the filename.
-+				url.hash = "";
-+				url.pathname += `:${position[1]}:${position[2] ?? "1"}`;
-+				return url.href;
-+			},
+-			...getMarkdownTheme(),
++			...getMarkdownTheme(this.sessionManager.getCwd()),
  			codeBlockIndent: this.settingsManager.getCodeBlockIndent(),
  		};
  	}
+--- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
++++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
+@@ -1,5 +1,7 @@
+ import * as fs from "node:fs";
+ import * as path from "node:path";
++import { homedir } from "node:os";
++import { pathToFileURL } from "node:url";
+ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+ import {
+ 	backgroundAnsi,
+@@ -1063,8 +1065,32 @@
+ 	return extToLang[ext];
+ }
+ 
+-export function getMarkdownTheme(): MarkdownTheme {
++export function getMarkdownTheme(directory = process.cwd()): MarkdownTheme {
++	const cwd = pathToFileURL(path.resolve(directory) + path.sep);
+ 	return {
++		resolveLink: (href) => {
++			if (!href || /^(?:[?#]|\/\/|\\)/.test(href)) return href;
++			const localFile = /^file:\/\/(?:localhost)?\//i.test(href);
++			// A bare filename with a line number can look like a URI scheme.
++			const barePosition = /^[\w-]+(?:\.[\w-]+)+:[1-9]\d*(?::[1-9]\d*)?$/.test(href);
++			if (!localFile && !barePosition && /^[a-z][a-z\d+.-]*:/i.test(href)) return href;
++			const home = href.startsWith("~/");
++			const target = home ? href.slice(2) : barePosition ? `./${href}` : href;
++			const url = new URL(path.sep === "/" ? target.replaceAll("\\", "%5C") : target,
++				home ? pathToFileURL(homedir() + path.sep) : cwd);
++			if (url.search || url.pathname.endsWith("/")) return url.href;
++			const position = url.hash
++				? /^#L([1-9]\d*)(?:C([1-9]\d*))?(?:-L[1-9]\d*(?:C[1-9]\d*)?)?$/.exec(url.hash)
++				: /:([1-9]\d*)(?::([1-9]\d*))?$/.exec(url.pathname);
++			if (position) {
++				// Gram consumes positions as a query, not as part of the filename.
++				if (!url.hash) url.pathname = url.pathname.slice(0, position.index);
++				url.hash = "";
++				url.searchParams.set("line", position[1]);
++				if (position[2]) url.searchParams.set("column", position[2]);
++			}
++			return url.href;
++		},
+ 		heading: (text: string) => theme.fg("mdHeading", text),
+ 		link: (text: string) => theme.fg("mdLink", text),
+ 		linkUrl: (text: string) => theme.fg("mdLinkUrl", text),

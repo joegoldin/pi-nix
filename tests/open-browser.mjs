@@ -37,6 +37,17 @@ function verifyLaunch(scenario, target) {
 try {
   writeFileSync(join(dir, "systemctl"), `#!${process.execPath}\nrequire("node:fs").writeFileSync(process.env.RECORD + ".manager", "called"); if (process.env.MANAGER_FAIL) process.exit(1); console.log(${JSON.stringify(JSON.stringify(desktop))});\n`, { mode: 0o755 });
   writeFileSync(join(dir, "xdg-open"), `#!${process.execPath}\nconst fs = require("node:fs"); const env = Object.fromEntries(${JSON.stringify(Object.keys(desktop))}.map(name => [name, process.env[name]])); fs.writeFileSync(process.env.RECORD + ".tmp", JSON.stringify({args:process.argv.slice(2),env})); fs.renameSync(process.env.RECORD + ".tmp", process.env.RECORD);\n`, { mode: 0o755 });
+  const { markdownHeadingTarget } = await load("pi-coding-agent/dist/utils/markdown-heading-target.js");
+  const runbook = join(dir, "match sla #enrollment.md");
+  const fileUrl = pathToFileURL(runbook).href;
+  const section = fileUrl + "#team-wide-deadline-pauses";
+  const doc = "```md\n## Team-wide deadline pauses\n```\n\n## Team-wide **deadline** pauses\n\nTeam-wide deadline pauses\n---\n";
+  writeFileSync(runbook, doc);
+  assert.equal(markdownHeadingTarget(section), fileUrl + "?line=5");
+  assert.equal(markdownHeadingTarget(section + "-1"), fileUrl + "?line=7");
+  assert.equal(markdownHeadingTarget(fileUrl + "#missing"), fileUrl);
+  for (const url of ["https://docs.example/a.md#heading", "file://server/a.md#heading", fileUrl + "?line=18"]) assert.equal(markdownHeadingTarget(url), url);
+  writeFileSync(runbook, "# Preface\n\n" + doc);
   for (const scenario of ["file-click", "missing", "existing", "unavailable", "no-terminal", "rpc", "print", "json"]) {
     Object.assign(process.env, saved, { PATH: dir, RECORD: join(dir, scenario + ".json"), XDG_SESSION_TYPE: "tty" });
     for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "KDE_SESSION_VERSION", "UNRELATED", "MANAGER_FAIL"]) delete process.env[name];
@@ -50,14 +61,14 @@ try {
     process.env.REX_SESSION = "headless-inherited-marker";
     process.env.REX_BLOCK = "not-authority-to-open";
     process.env.TERM_PROGRAM = "rex";
-    const target = scenario === "file-click" ? "file:///tmp/my%20folder/" : "https://example.com/auth?a=1&b=$(not-a-command)";
+    const target = scenario === "file-click" ? section : "https://example.com/auth?a=1&b=$(not-a-command)";
     if (scenario === "file-click") {
       const theme = Object.fromEntries([
         "heading", "link", "linkUrl", "code", "codeBlock", "codeBlockBorder", "quote", "quoteBorder", "hr", "listBullet",
         "bold", "italic", "strikethrough", "underline",
       ].map((name) => [name, (text) => text]));
       const tui = new TuiAltScreen({ columns: 80, rows: 24, write() {} }, undefined, undefined, { openUrl: openBrowser });
-      tui.previousScreen = new Markdown(`[Open folder](${target})`, 0, 0, theme).render(80);
+      tui.previousScreen = new Markdown(`[documented projection rebuild](${target})`, 0, 0, theme).render(80);
       tui.handleViewportInput("\x1b[<16;1;1M");
       tui.handleViewportInput("\x1b[<16;1;1m");
     } else {
@@ -66,7 +77,7 @@ try {
     const deadline = Date.now() + 3000;
     while (!existsSync(process.env.RECORD) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     assert(existsSync(process.env.RECORD), `launcher did not run: ${scenario}`);
-    verifyLaunch(scenario, target);
+    verifyLaunch(scenario, scenario === "file-click" ? fileUrl + "?line=7" : target);
     process.env.RECORD = join(dir, `${scenario}.shell.json`);
     const file = "file:///tmp/my%20folder/";
     const result = await bash.exec(`xdg-open "${file}"`, dir, { onData() {} });
