@@ -71,7 +71,7 @@ Read-only tools remain locally allowed after permission and deterministic checks
 
 In the default configuration, all writes and edits require classification. The value `allowInsideWorkingDirectory: true` allows non-protected in-tree access locally.
 
-Protected in-tree writes and edits still require classification. All out-of-tree file access also requires classification.
+Protected in-tree writes and edits still require classification. Out-of-tree file access goes to the classifier, except for Markdown documentation in a skill Pi knows as user-installed or explicitly loaded. The `read` exception follows symlinked skill installs but does not cover links escaping the skill directory, project-discovered skills, writes or shell calls. Explicit ask and deny rules still apply, as does `classifyReadOnlyTools`.
 
 ### `deniedPaths`
 

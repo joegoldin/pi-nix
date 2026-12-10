@@ -155,6 +155,7 @@ export type DecisionKind =
   | "read-only"
   | "coordination"
   | "inside-working-directory"
+  | "installed-skill-read"
   /** The user allowed it at the prompt a classifier block raised (pi-nix patch). */
   | "user"
   | "yolo";

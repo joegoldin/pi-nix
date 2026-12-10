@@ -4,11 +4,12 @@ import { canonicalJson } from "../ui/call-label.ts";
 import type { ApprovalReview } from "../denials.ts";
 import type { RemotePermissionReview } from "../remote-review.ts";
 import { realpathSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  SlashCommandInfo,
 } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -184,6 +185,26 @@ export type AutoModeControls = {
   /** Runs a /permissions auto subcommand: "on", "off", "reload", "reset", "model". */
   run(args: string, ctx: ExtensionContext): Promise<void>;
 };
+
+function isInstalledSkillRead(path: string, skills: SlashCommandInfo[]): boolean {
+  try {
+    const target = realpathSync(path);
+    if (extname(target).toLowerCase() !== ".md" || !statSync(target).isFile()) return false;
+    return skills.some(command => {
+      if (command.source !== "skill" || command.sourceInfo.scope === "project") return false;
+      const location = command.sourceInfo.path;
+      try {
+        const skill = realpathSync(location);
+        if (target === skill) return true;
+        // A legacy standalone skill grants only its own file. Resolve the
+        // directory separately so a linked SKILL.md cannot grant its target's siblings.
+        if (basename(location) !== "SKILL.md") return false;
+        const root = realpathSync(dirname(location));
+        return isInside(skill, root) && isInside(target, root);
+      } catch { return false; }
+    });
+  } catch { return false; }
+}
 
 type LogCtx = {
   deterministicOnly?: boolean;
@@ -658,7 +679,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
       // 3. extension-owned read-only inspection tool,
       // 4. deterministic path denials,
       // 5. accepted ask rules force classifier review and skip all allow tiers,
-      // 6. inside-CWD, permissions.allow, and read-only allow tiers,
+      // 6. installed skill, inside-CWD, permissions.allow, and read-only allow tiers,
       // 7. classifier for every remaining action, fail-closed on setup/parse errors.
       const cfg = effectiveConfig();
       if (!cfg.enabled) return undefined;
@@ -943,6 +964,10 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
             searchRedactions.set(event.toolCallId, policyPath);
           }
           if (deterministicOnly) return undefined;
+          if (event.toolName === "read" && !askRequiresClassifier && !cfg.classifyReadOnlyTools &&
+              isInstalledSkillRead(resolved, pi.getCommands?.() ?? [])) {
+            return allow(ctx, "installed-skill-read", "Read documentation from an installed skill", event.toolName, summary, logCtx);
+          }
           if (cfg.allowInsideWorkingDirectory) {
             const policyCwd = resolvePathForPolicy(ctx.cwd) ?? ctx.cwd;
             if (isInside(policyPath, policyCwd)) {

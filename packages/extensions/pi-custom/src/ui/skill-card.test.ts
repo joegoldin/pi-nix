@@ -80,9 +80,10 @@ test("Chat projects both activation paths, not an XML user bubble or a generic r
 		{ type: "message", id: "result", message: { role: "toolResult", toolCallId: "read", content: [{ type: "text", text: source }], isError: false } },
 	] as never, false);
 	expect(result[0].question).toBe("What could we build?");
-	expect(result[0].activity).toEqual([]);
-	expect(result[0].skills).toEqual([
-		{ id: "user", path, name: "brainstorming", body, explicit: true },
-		{ id: "result", path, name: "brainstorming", body, description },
-	]);
+	expect(result[0].skill).toEqual({ path, name: "brainstorming", body });
+	expect(result[0].activity).toEqual([{
+		turnId: "user", label: `Loaded skill: brainstorming — ${description}`,
+		runningLabel: "Loading the brainstorming skill for guidance", state: "done",
+	}]);
+	expect(JSON.stringify(result[0].activity)).not.toContain(body);
 });

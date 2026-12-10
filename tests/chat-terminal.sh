@@ -38,7 +38,11 @@ SKILL
 cat > "$work/sample.jsonl" <<'JSON'
 {"type":"session","version":3,"id":"17a16803-7d14-4ece-b3a7-572b586b52de","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}
 {"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
-{"type":"message","id":"reply","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"text","text":"Original evidence."}],"stopReason":"stop","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
+{"type":"message","id":"calls","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"thinking","thinking":"**Checking the price evidence**\nNot a public heading."},{"type":"toolCall","id":"a","name":"read","arguments":{"path":"/tmp/brainstorming/SKILL.md"}},{"type":"toolCall","id":"b","name":"bash","arguments":{"command":"private command arguments"}},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"other private command arguments"}}],"stopReason":"toolUse","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
+{"type":"message","id":"skill","parentId":"calls","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"a","toolName":"read","content":[{"type":"text","text":"---\nname: brainstorming\ndescription: Compare alternatives.\n---\nPrivate skill instructions."}],"isError":false,"timestamp":2}}
+{"type":"message","id":"shell1","parentId":"skill","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"b","toolName":"bash","content":[{"type":"text","text":"Raw command output."}],"isError":false,"timestamp":2}}
+{"type":"message","id":"shell2","parentId":"shell1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"c","toolName":"bash","content":[{"type":"text","text":"More raw command output."}],"isError":false,"timestamp":2}}
+{"type":"message","id":"reply","parentId":"shell2","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"text","text":"Original evidence."}],"stopReason":"stop","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
 {"type":"custom_message","id":"mark","parentId":"reply","timestamp":"2026-01-01T00:00:03Z","customType":"pi-custom:work-result","content":"Result","display":true,"details":{"entryId":"reply"}}
 {"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.\n\n[Invoice](https://example.test/invoice)\n\n| Page | Price |\n|---|---|\n| A | $14 |\n\n## What I checked\n\nInvoice total verified.","tokens":10,"elapsedMs":8,"fallback":false}}}
 JSON
@@ -90,6 +94,19 @@ grep -Eq '"type":"session_info".*"name":""' "$work/sample.jsonl"
 [[ $(tmux -S "$socket" display-message -t test -p '#{pane_title}') != *'Manual pin'* ]]
 printf '32×24 packaged Pi: Markdown Chat, details, native confirmation, Full view and naming verified offline.\n'
 tmux -S "$socket" resize-window -t test -x 100 -y 24
+tmux -S "$socket" send-keys -t test -l /chat
+tmux -S "$socket" send-keys -t test Enter
+wait_for '▸ Process · 4 steps · Checking the price evidence'
+wait_for '✓ Checking the price evidence' hidden
+tmux -S "$socket" send-keys -t test C-o
+wait_for '✓ Checking the price evidence'
+wait_for '✓ Loaded skill: brainstorming — Compare alternatives.'
+wait_for '✓ Ran a shell command · ×2'
+! screen | grep -Eq 'private command arguments|raw command output|Private skill instructions|Not a public heading' || exit 1
+tmux -S "$socket" send-keys -t test C-o
+wait_for '✓ Checking the price evidence' hidden
+wait_for '▸ Process · 4 steps'
+printf 'Packaged Pi: Ctrl+O expands and collapses the Chat process without exposing raw tool output.\n'
 tmux -S "$socket" send-keys -t test -l 'Read the notes and /brnstr'
 wait_for 'skill:brainstorming'
 tmux -S "$socket" send-keys -t test Tab

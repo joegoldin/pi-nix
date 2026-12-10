@@ -22,18 +22,20 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 	const errors: unknown[] = [];
 	let calls = 0, summaries = 0;
 	let activeScreen = "";
+	const thinkingScreens: string[] = [];
 	let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
 	let projection: any;
-	const rows = () => projection?.render(32).join("\n") ?? "";
+	const rows = (width = 32) => projection?.render(width).join("\n") ?? "";
 	let settle: ReturnType<typeof registerChatView>;
 	let liveCtx: any;
 	const loader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, disabledBuiltinExtensions: ["mcp"], extensionFactories: [api => {
 		settle = registerChatView(api, { chatView: "full" });
 		registerWorkResult(api, () => false, undefined, settle);
 		api.on("agent_settled", (_e, ctx) => { liveCtx = ctx; });
+		api.on("message_update", () => { thinkingScreens.push(rows(100)); });
 		api.registerTool({ name: "price", label: "Price", description: "Fixture", parameters: Type.Object({}), async execute() {
 			await session!.prompt("/chat");
-			activeScreen = rows();
+			activeScreen = rows(100);
 			throw Error(opaque);
 		} });
 		api.registerProvider(model.provider, { api: "anthropic-messages", baseUrl: model.baseUrl, apiKey: "fixture", models: [model as never], streamSimple: (_m: unknown, context: any, options: any) => {
@@ -44,10 +46,22 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 				expect(JSON.stringify(context)).not.toContain(opaque);
 			} else calls++;
 			const usesTool = !synth && calls === 2;
+			const finishing = !synth && calls === 3;
+			const reasoning = "**Comparing the delivered prices**\nnot a public heading\n**Checking what the timeout leaves uncertain**";
 			const content = usesTool ? [{ type: "text", text: "Premature" }, { type: "toolCall", id: "c1", name: "price", arguments: {} }]
-				: [{ type: "text", text: synth ? concise : calls === 3 ? original : "Hello." }];
+				: [...(finishing ? [{ type: "thinking", thinking: reasoning }] : []), { type: "text", text: synth ? concise : finishing ? original : "Hello." }];
 			const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id, content, timestamp: Date.now(), stopReason: usesTool ? "toolUse" : "stop", usage: { input: 8, output: 4, totalTokens: 12, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0 } } };
-			const stream = createAssistantMessageEventStream(); queueMicrotask(() => stream.push({ type: "done", reason: message.stopReason, message } as never)); return stream;
+			const stream = createAssistantMessageEventStream();
+			queueMicrotask(() => {
+				if (finishing) {
+					stream.push({ type: "start", partial: { ...message, content: [] } } as never);
+					for (const thinking of [reasoning.split("\n")[0], reasoning]) {
+						stream.push({ type: "thinking_delta", contentIndex: 0, delta: thinking, partial: { ...message, content: [{ type: "thinking", thinking }] } } as never);
+					}
+				}
+				stream.push({ type: "done", reason: message.stopReason, message } as never);
+			});
+			return stream;
 		} });
 	}] });
 	try {
@@ -56,7 +70,20 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 		await session.bindExtensions({ mode: "tui", onError: e => errors.push(e), uiContext: { setWidget() {}, notify() {}, setChatProjection(factory?: Function) { projection = factory?.({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }); } } as never });
 		await session.prompt("Hello"); expect(summaries).toBe(0);
 		await session.prompt("Which page has the cheaper delivered price?");
-		expect(activeScreen).toContain("Working…"); expect(activeScreen).not.toContain("Premature");
+		expect(activeScreen).toMatch(/Which page has the cheaper delivered price\?[^\n]*\n(?:[^\S\n]*\n)+[^\n]*Using price to continue the task/);
+		expect(activeScreen).not.toContain("Premature");
+		expect(thinkingScreens[0]).toContain("Comparing the delivered prices…");
+		expect(thinkingScreens[1]).toContain("✓ Comparing the delivered prices");
+		expect(thinkingScreens[1]).toContain("Checking what the timeout leaves uncertain…");
+		expect(thinkingScreens[1]).toContain("× Ran price — failed");
+		expect(thinkingScreens[1]).not.toContain("not a public heading");
+		expect(rows(100)).toContain("▸ Process · 3 steps, 1 failed");
+		expect(rows(100)).not.toContain("✓ Comparing");
+		await session.prompt("/chat activity");
+		expect(rows(100)).toContain("✓ Comparing the delivered prices");
+		expect(rows(100)).toContain("✓ Checking what the timeout leaves uncertain");
+		await session.prompt("/chat activity");
+		expect(rows(100)).not.toContain("✓ Comparing");
 		expect(calls).toBe(3); expect(summaries).toBe(1);
 		const row = projection.render(32).findIndex((s: string) => s.includes("[+ Show details]"));
 		expect(row).toBeGreaterThanOrEqual(0);

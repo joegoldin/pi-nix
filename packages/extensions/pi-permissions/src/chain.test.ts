@@ -5,7 +5,9 @@
 // pi-automode-permission-chain check, which ran the same cases against the two
 // packages side by side.
 import { test, expect } from "bun:test";
-import { realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { approvalScope, PermissionLedger } from "./denials.ts";
 const { withPermissionChain, getPermissionsService, DETERMINISTIC_ONLY } = await import(
   `./auto/permission-chain.ts`
@@ -225,6 +227,7 @@ async function realHost(configForTrust, classifyAction, ctxOverrides = {}, appro
     log: { enabled: false, classifierIo: false },
   };
   const emitted = [];
+  const skills = [];
   const ctx = {
     cwd: "/tmp/project", hasUI: false, isProjectTrusted: () => true,
     ui: { notify() {} },
@@ -240,6 +243,7 @@ async function realHost(configForTrust, classifyAction, ctxOverrides = {}, appro
     registerTool() {},
     registerCommand(name, command) { commands.set(name, command); },
     getAllTools: () => [],
+    getCommands: () => skills,
   };
   withPermissionChain(createPiAutomode({
     approvals,
@@ -261,8 +265,65 @@ async function realHost(configForTrust, classifyAction, ctxOverrides = {}, appro
     return result;
   };
   await emit("session_start");
-  return { emit, commands, ctx, service: s, emitted, classifierCalls: () => classifierCalls, state: () => state };
+  return { emit, commands, ctx, service: s, emitted, skills, classifierCalls: () => classifierCalls, state: () => state };
 }
+
+test("installed skill documentation bypasses the classifier, not explicit policy or other file review", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-automode-skill-"));
+  try {
+    const packaged = join(dir, "store", "example");
+    const installed = join(dir, "installed");
+    const projectSkill = join(dir, "project-skill");
+    const unregistered = join(dir, "unregistered");
+    for (const root of [packaged, projectSkill, unregistered]) {
+      mkdirSync(join(root, "references"), { recursive: true });
+      writeFileSync(join(root, "SKILL.md"), "Example skill.");
+      writeFileSync(join(root, "references", "usage.md"), "Example documentation.");
+    }
+    symlinkSync(packaged, installed, "dir");
+    symlinkSync(join(unregistered, "references", "usage.md"), join(packaged, "escape.md"));
+    writeFileSync(join(packaged, "other.txt"), "Not Markdown documentation.");
+    const loose = join(dir, "legacy.md");
+    writeFileSync(loose, "Standalone skill.");
+    const installedPath = join(installed, "references", "usage.md");
+    const register = (host) => host.skills.push(
+      { source: "skill", sourceInfo: { scope: "user", path: join(installed, "SKILL.md") } },
+      { source: "skill", sourceInfo: { scope: "user", path: loose } },
+      { source: "skill", sourceInfo: { scope: "project", path: join(projectSkill, "SKILL.md") } },
+    );
+    let id = 0;
+    const review = async (host, path, toolName = "read") => {
+      const call = { toolName, toolCallId: `installed-skill-${++id}`, input: { path } };
+      const prepass = await host.emit("tool_call", call);
+      return prepass?.block ? { kind: "deny", reason: prepass.reason }
+        : host.service.links.get("pi-automode")({ ...call, toolCall: call }, {}, log);
+    };
+    const unavailable = () => ({ decision: "block", tier: "soft_deny", reason: "Classifier unavailable" });
+    const h = await realHost(() => ({}), unavailable);
+    register(h);
+    for (const path of [join(installed, "SKILL.md"), installedPath, join(packaged, "references", "usage.md"), loose]) {
+      expect(await review(h, path)).toEqual({ kind: "allow" });
+    }
+    expect(h.classifierCalls()).toBe(0);
+    for (const path of [join(installed, "escape.md"), join(installed, "other.txt"), join(unregistered, "SKILL.md"), join(projectSkill, "references", "usage.md")]) {
+      expect((await review(h, path)).kind).toBe("deny");
+    }
+    expect((await review(h, installedPath, "write")).kind).toBe("deny");
+    expect(h.classifierCalls()).toBe(5);
+    const denied = await realHost(() => ({ deniedPaths: [join(packaged, "references", "*")] }), unavailable);
+    register(denied);
+    expect((await review(denied, installedPath)).reason).toContain("Path denied by policy");
+    expect(denied.classifierCalls()).toBe(0);
+    for (const config of [{ classifyReadOnlyTools: true }, { permissionAsk: [parseToolPattern("read")] }]) {
+      const governed = await realHost(() => config, unavailable, {
+        hasUI: true, ui: { theme: { fg: (_color, text) => text }, notify() {}, setStatus() {}, confirm: async () => true },
+      });
+      register(governed);
+      expect((await review(governed, installedPath)).kind).toBe("deny");
+      expect(governed.classifierCalls()).toBe(1);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test("real upstream gate denies compound Bash before a permission-system allow", async () => {
   const h = await realHost(() => ({ permissionDeny: [parseToolPattern("bash(curl *)")] }));
