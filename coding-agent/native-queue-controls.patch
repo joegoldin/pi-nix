@@ -1,8 +1,6 @@
-diff --git a/packages/agent/src/agent-loop.ts b/packages/agent/src/agent-loop.ts
-index cfc9401..a41b5e6 100644
 --- a/packages/agent/src/agent-loop.ts
 +++ b/packages/agent/src/agent-loop.ts
-@@ -409,11 +409,14 @@ async function streamAssistantResponse(
+@@ -505,11 +505,14 @@
  	const resolvedApiKey =
  		(config.getApiKey ? await config.getApiKey(config.model.provider) : undefined) || config.apiKey;
  
@@ -18,10 +16,10 @@ index cfc9401..a41b5e6 100644
  	});
  	// Record the requested level, whichever stream function answered.
  	const result = async () => Object.assign(await response.result(), { thinkingLevel: config.reasoning ?? "off" });
-@@ -447,6 +450,25 @@ async function streamAssistantResponse(
- 						assistantMessageEvent: event,
+@@ -551,6 +554,25 @@
  						message: { ...partialMessage },
- 					});
+ 					}) as Promise<void> | undefined;
+ 					if (pending) await pending;
 +					const completedThinkingLine = event.type === "thinking_end" ||
 +						(event.type === "thinking_delta" && /\r?\n/.test(event.delta));
 +					if (completedThinkingLine && config.shouldYieldAfterThinking?.() && !signal?.aborted &&
@@ -44,11 +42,9 @@ index cfc9401..a41b5e6 100644
  				}
  				break;
  
-diff --git a/packages/agent/src/agent.ts b/packages/agent/src/agent.ts
-index c0a482d..05545ab 100644
 --- a/packages/agent/src/agent.ts
 +++ b/packages/agent/src/agent.ts
-@@ -148,6 +148,7 @@ export interface AgentOptions {
+@@ -150,6 +150,7 @@
  
  class PendingMessageQueue {
  	private messages: AgentMessage[] = [];
@@ -56,7 +52,7 @@ index c0a482d..05545ab 100644
  	public mode: QueueMode;
  
  	constructor(mode: QueueMode) {
-@@ -162,7 +163,17 @@ class PendingMessageQueue {
+@@ -164,7 +165,17 @@
  		return this.messages.length > 0;
  	}
  
@@ -74,14 +70,14 @@ index c0a482d..05545ab 100644
  		if (this.mode === "all") return this.messages.slice();
  		const first = this.messages[0];
  		return first ? [first] : [];
-@@ -171,11 +182,25 @@ class PendingMessageQueue {
+@@ -173,11 +184,25 @@
  	drain(): AgentMessage[] {
  		const drained = this.peek();
  		this.messages = this.messages.slice(drained.length);
 +		this.batchSize = Math.max(0, this.batchSize - drained.length);
  		return drained;
- 	}
- 
++	}
++
 +	all(): AgentMessage[] {
 +		return this.messages.slice();
 +	}
@@ -92,15 +88,15 @@ index c0a482d..05545ab 100644
 +			this.messages.splice(index, 1);
 +			if (index < this.batchSize) this.batchSize--;
 +		}
-+	}
-+
+ 	}
+ 
  	clear(): void {
  		this.messages = [];
 +		this.batchSize = 0;
  	}
  }
  
-@@ -196,6 +221,7 @@ export class Agent {
+@@ -198,6 +223,7 @@
  	private readonly listeners = new Set<(event: AgentEvent, signal: AbortSignal) => Promise<void> | void>();
  	private readonly steeringQueue: PendingMessageQueue;
  	private readonly followUpQueue: PendingMessageQueue;
@@ -108,7 +104,7 @@ index c0a482d..05545ab 100644
  
  	public convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
  	public transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
-@@ -316,12 +342,12 @@ export class Agent {
+@@ -321,12 +347,12 @@
  
  	/** Remove all queued steering messages. */
  	clearSteeringQueue(): void {
@@ -123,10 +119,12 @@ index c0a482d..05545ab 100644
  	}
  
  	/** Remove all queued steering and follow-up messages. */
-@@ -335,6 +361,25 @@ export class Agent {
+@@ -338,6 +364,25 @@
+ 	/** Returns true when either queue still contains pending messages. */
+ 	hasQueuedMessages(): boolean {
  		return this.steeringQueue.hasItems() || this.followUpQueue.hasItems();
- 	}
- 
++	}
++
 +	/** Snapshot all pending content, including image attachments, in delivery order. */
 +	getQueuedMessages(): AgentMessage[] {
 +		return [...this.steeringQueue.all(), ...this.followUpQueue.all()];
@@ -144,12 +142,10 @@ index c0a482d..05545ab 100644
 +	removeQueuedMessage(message: AgentMessage): void {
 +		this.steeringQueue.remove(message);
 +		this.followUpQueue.remove(message);
-+	}
-+
+ 	}
+ 
  	/** Preview the messages selected for the next turn without consuming them. */
- 	peekQueuedMessages(): AgentMessage[] {
- 		const steering = this.steeringQueue.peek();
-@@ -401,13 +446,13 @@ export class Agent {
+@@ -406,13 +451,13 @@
  		}
  
  		if (lastMessage.role === "assistant") {
@@ -165,10 +161,12 @@ index c0a482d..05545ab 100644
  			if (queuedFollowUps.length > 0) {
  				await this.runPromptMessages(queuedFollowUps);
  				return;
-@@ -473,6 +518,22 @@ export class Agent {
+@@ -476,6 +521,22 @@
+ 			messages: this._state.messages.slice(),
+ 			tools: this._state.tools.slice(),
  		};
- 	}
- 
++	}
++
 +	private clearPendingQueue(queue: PendingMessageQueue): void {
 +		queue.clear();
 +		for (const [message, owner] of this.pendingQueueDeliveries) {
@@ -183,12 +181,10 @@ index c0a482d..05545ab 100644
 +		// message_start so an abort there cannot silently consume unsent input.
 +		for (const message of messages) this.pendingQueueDeliveries.set(message, queue);
 +		return messages;
-+	}
-+
+ 	}
+ 
  	private createLoopConfig(options: { skipInitialSteeringPoll?: boolean } = {}): AgentLoopConfig {
- 		let skipInitialSteeringPoll = options.skipInitialSteeringPoll === true;
- 		return {
-@@ -503,14 +564,17 @@ export class Agent {
+@@ -509,14 +570,17 @@
  			convertToLlm: this.convertToLlm,
  			transformContext: this.transformContext,
  			getApiKey: this.getApiKey,
@@ -208,7 +204,7 @@ index c0a482d..05545ab 100644
  		};
  	}
  
-@@ -558,6 +622,13 @@ export class Agent {
+@@ -564,6 +628,13 @@
  	}
  
  	private finishRun(): void {
@@ -222,8 +218,8 @@ index c0a482d..05545ab 100644
  		this._state.isStreaming = false;
  		this._state.streamingMessage = undefined;
  		this._state.pendingToolCalls = new Set<string>();
-@@ -575,6 +646,10 @@ export class Agent {
- 	private async processEvents(event: AgentEvent): Promise<void> {
+@@ -592,6 +663,10 @@
+ 	private processEventsSync(event: AgentEvent): Promise<void> | undefined {
  		switch (event.type) {
  			case "message_start":
 +				if (this.signal?.aborted && this.pendingQueueDeliveries.has(event.message)) {
@@ -233,25 +229,21 @@ index c0a482d..05545ab 100644
  				this._state.streamingMessage = event.message;
  				break;
  
-diff --git a/packages/agent/src/types.ts b/packages/agent/src/types.ts
-index 24bdd75..85c420e 100644
 --- a/packages/agent/src/types.ts
 +++ b/packages/agent/src/types.ts
-@@ -292,6 +292,9 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
+@@ -291,6 +291,9 @@
+ 	 * Contract: must not throw or reject. Return [] when no steering messages are available.
  	 */
  	getSteeringMessages?: () => Promise<AgentMessage[]>;
- 
++
 +	/** Whether explicitly prioritized input should yield at the next completed thinking line. */
 +	shouldYieldAfterThinking?: () => boolean;
-+
+ 
  	/**
  	 * Returns follow-up messages to process after the agent would otherwise stop.
- 	 *
-diff --git a/packages/coding-agent/src/core/agent-session.ts b/packages/coding-agent/src/core/agent-session.ts
-index f76247d..455475d 100644
 --- a/packages/coding-agent/src/core/agent-session.ts
 +++ b/packages/coding-agent/src/core/agent-session.ts
-@@ -424,6 +424,8 @@ export class AgentSession {
+@@ -524,6 +524,8 @@
  
  	/** Tracks pending steering messages for UI display. Removed when delivered. */
  	private _steeringMessages: string[] = [];
@@ -260,10 +252,10 @@ index f76247d..455475d 100644
  	/** Tracks pending follow-up messages for UI display. Removed when delivered. */
  	private _followUpMessages: string[] = [];
  	/** Queued user messages whose images are normalized when they are delivered. */
-@@ -1182,18 +1184,21 @@ export class AgentSession {
+@@ -1364,18 +1366,21 @@
  		// This ensures the UI sees the updated queue state
  		if (event.type === "message_start" && event.message.role === "user") {
- 			this._overflowRecoveryAttempted = false;
+ 			this._overflowRecoveryAttempts = 0;
 +			this._sendingQueueMessages.delete(event.message);
  			const messageText = contentText(event.message.content, "");
 -			// Check steering queue first
@@ -292,18 +284,18 @@ index f76247d..455475d 100644
  				}
  			}
  			// Normalize queued images at delivery, before events and persistence see the message,
-@@ -1205,6 +1210,10 @@ export class AgentSession {
- 		}
+@@ -1390,6 +1395,10 @@
  
- 		// Emit to extensions first, then notify public listeners.
+ 	/** Emits an agent event to extensions first, then notifies public listeners: synchronously when no extension handles it. */
+ 	private _dispatchAgentEvent(event: AgentEvent): Promise<void> | undefined {
 +		if (event.type === "agent_end") {
 +			this._sendingQueueMessages.clear();
 +			this._emitQueueUpdate();
 +		}
- 		await this._emitExtensionEvent(event);
- 		this._emit(event.type === "agent_end" ? { ...event, willRetry: this._willRetryAfterAgentEnd(event) } : event);
- 
-@@ -1940,12 +1949,16 @@ export class AgentSession {
+ 		const extensionDispatch = this._emitExtensionEvent(event);
+ 		if (extensionDispatch) return extensionDispatch.then(() => this._finishAgentEvent(event));
+ 		this._finishAgentEvent(event);
+@@ -2169,12 +2178,16 @@
  	 * starting another, and an abort requested meanwhile aborts the run as soon as it exists.
  	 * @param onStarted Called once the run's messages are prepared, before the first request.
  	 */
@@ -321,7 +313,7 @@ index f76247d..455475d 100644
  		} catch (error) {
  			this._isAgentRunActive = false;
  			this._flushPendingBashMessages();
-@@ -1957,7 +1970,7 @@ export class AgentSession {
+@@ -2186,7 +2199,7 @@
  		// have while idle. No run exists yet, so they cannot split a tool call from its result.
  		this._flushPendingBashMessages();
  		this._flushPendingCustomMessages();
@@ -330,7 +322,7 @@ index f76247d..455475d 100644
  
  		// Compaction before the prompt may have scheduled a retry; the new prompt replaces it.
  		this._failedResponse = undefined;
-@@ -2567,6 +2580,7 @@ export class AgentSession {
+@@ -2832,6 +2845,7 @@
  	 * @returns Object with steering and followUp arrays
  	 */
  	clearQueue(): { steering: string[]; followUp: string[] } {
@@ -338,10 +330,12 @@ index f76247d..455475d 100644
  		const steering = [...this._steeringMessages];
  		const followUp = [...this._followUpMessages];
  		this._steeringMessages = [];
-@@ -2576,6 +2590,45 @@ export class AgentSession {
+@@ -2839,6 +2853,45 @@
+ 		this.agent.clearAllQueues();
+ 		this._emitQueueUpdate();
  		return { steering, followUp };
- 	}
- 
++	}
++
 +	/** Captured messages still awaiting delivery, never later queue arrivals. */
 +	get queuedMessagesSendingCount(): number {
 +		return this._sendingQueueMessages.size;
@@ -379,19 +373,16 @@ index f76247d..455475d 100644
 +			for (const message of messages) if (message.role === "user") this._submittedQueueMessages.add(message);
 +			this._emitQueueUpdate();
 +		}, queued.slice(1));
-+	}
-+
+ 	}
+ 
  	/** Number of pending messages (includes both steering and follow-up) */
- 	get pendingMessageCount(): number {
- 		return this._steeringMessages.length + this._followUpMessages.length;
-diff --git a/packages/coding-agent/src/core/keybindings.ts b/packages/coding-agent/src/core/keybindings.ts
-index f06a2e6..c5908e7 100644
 --- a/packages/coding-agent/src/core/keybindings.ts
 +++ b/packages/coding-agent/src/core/keybindings.ts
-@@ -68,6 +68,14 @@ const APP_KEYBINDINGS = {
+@@ -69,6 +69,14 @@
+ 	"app.message.followUp": {
  		defaultKeys: windowsKeybindings ? "ctrl+q" : "alt+enter",
  		description: "Queue follow-up message",
- 	},
++	},
 +	"app.message.sendNow": {
 +		defaultKeys: "ctrl+enter",
 +		description: "Send queued messages after the current operation",
@@ -399,15 +390,12 @@ index f06a2e6..c5908e7 100644
 +	"app.message.interruptAndSend": {
 +		defaultKeys: "ctrl+shift+enter",
 +		description: "Interrupt and send queued messages",
-+	},
+ 	},
  	"app.message.dequeue": {
  		defaultKeys: windowsKeybindings ? "alt+q" : "alt+up",
- 		description: "Restore queued messages",
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index 11b787b..e255b11 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1082,6 +1082,8 @@ export class InteractiveMode {
+@@ -1463,6 +1463,8 @@
  					rawKeyHint("!", "to run bash"),
  					rawKeyHint("!!", "to run bash (no context)"),
  					hint("app.message.followUp", "to queue follow-up"),
@@ -416,7 +404,7 @@ index 11b787b..e255b11 100644
  					hint("app.message.dequeue", "to edit all queued messages"),
  					hint("app.clipboard.pasteImage", "to paste files on macOS, images, or text"),
  					rawKeyHint("drop files", "to attach"),
-@@ -3193,6 +3195,8 @@ export class InteractiveMode {
+@@ -3751,6 +3753,8 @@
  		// Set up handlers on defaultEditor - they use this.editor for text access
  		// so they work correctly regardless of which editor is active
  		this.defaultEditor.onEscape = () => {
@@ -425,7 +413,7 @@ index 11b787b..e255b11 100644
  			if (this.session.isStreaming) {
  				this.restoreQueuedMessagesToEditor({ abort: true });
  			} else if (this.session.isBashRunning) {
-@@ -3239,6 +3243,8 @@ export class InteractiveMode {
+@@ -3797,6 +3801,8 @@
  			() => void this.handleCopyCommand({ flashConfirmation: true, preferSelection: true }),
  		);
  		this.defaultEditor.onAction("app.message.followUp", () => this.handleFollowUp());
@@ -434,7 +422,7 @@ index 11b787b..e255b11 100644
  		this.defaultEditor.onAction("app.message.dequeue", () => this.handleDequeue());
  		this.defaultEditor.onAction("app.session.new", () => this.handleClearCommand());
  		this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
-@@ -4658,6 +4664,42 @@ export class InteractiveMode {
+@@ -5354,6 +5360,42 @@
  		}
  	}
  
@@ -477,7 +465,7 @@ index 11b787b..e255b11 100644
  	private async handleFollowUp(): Promise<void> {
  		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
  		if (!text) return;
-@@ -4915,16 +4957,24 @@ export class InteractiveMode {
+@@ -5631,16 +5673,24 @@
  		const { steering: steeringMessages, followUp: followUpMessages } = this.getAllQueuedMessages();
  		if (steeringMessages.length > 0 || followUpMessages.length > 0) {
  			this.pendingMessagesContainer.addChild(new Spacer(1));
@@ -505,7 +493,7 @@ index 11b787b..e255b11 100644
  			this.pendingMessagesContainer.addChild(new TruncatedText(hintText, 1, 0));
  		}
  	}
-@@ -7085,6 +7135,8 @@ export class InteractiveMode {
+@@ -7947,6 +7997,8 @@
  | \`${copyMessage}\` | Copy selection or last assistant message |
  | \`${followUp}\` | Queue follow-up message |
  | \`${dequeue}\` | Restore queued messages |

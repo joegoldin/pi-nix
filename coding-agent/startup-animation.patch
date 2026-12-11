@@ -1,7 +1,6 @@
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -695,6 +695,7 @@
+@@ -850,6 +850,7 @@
  
  	// Header container that holds the built-in or custom header
  	private headerContainer: Container;
@@ -9,7 +8,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/p
  
  	// Built-in header (logo + keybinding hints + changelog)
  	private builtInHeader: Component | undefined = undefined;
-@@ -1036,6 +1037,7 @@
+@@ -1237,6 +1238,7 @@
  		const previousUi = this.renderer;
  		if (mode === previousUi.mode) return true;
  		if (previousUi.hasOverlayEntries) return false;
@@ -17,7 +16,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/p
  
  		const components = [...previousUi.children];
  		const focus = previousUi.getFocusedComponent();
-@@ -1136,8 +1138,58 @@
+@@ -1331,8 +1333,57 @@
  		// An external SIGTSTP (kill -TSTP) restores the terminal like Ctrl+Z (#12272).
  		this.ui.setSuspendSignalHandler(() => this.handleCtrlZ());
  		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
@@ -34,11 +33,10 @@ diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/p
 +
 +		// Flush the completed startup state before loading the remaining syntax grammars.
 +		this.ui.renderNow();
-+		void loadAllHighlightLanguages().then(() => {
-+			if (!this.isInitialized) return;
-+			this.ui.invalidate();
-+			this.ui.requestRender();
-+		});
++		ttiTrace("startup.done");
++		this.footerDataProvider.startGitWatcher();
++		this.loadDeferredPromptTemplates();
++		this.startTranscriptMaintenance();
 +	}
 +
 +	private startStartupAnimation(): void {
@@ -78,22 +76,21 @@ diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/p
  		this.programStatus.report();
  		this.programResume?.report();
  		this.ensurePngTranscoder();
-@@ -1259,14 +1311,6 @@
- 
+@@ -1376,12 +1427,7 @@
  		// Initialize available provider count for footer display
  		await this.updateAvailableProviderCount();
--
+ 
 -		// Flush the completed startup state before loading the remaining syntax grammars.
 -		this.ui.renderNow();
--		void loadAllHighlightLanguages().then(() => {
--			if (!this.isInitialized) return;
--			this.ui.invalidate();
--			this.ui.requestRender();
--		});
+-		ttiTrace("startup.done");
+-		this.footerDataProvider.startGitWatcher();
+-		this.loadDeferredPromptTemplates();
+-		this.startTranscriptMaintenance();
++
  	}
  
- 	/**
-@@ -2920,6 +2964,8 @@
+ 	/** Keep a viewport of scroll margin. A permanently visible scrollbar also needs enough rows for its minimum thumb. */
+@@ -3500,6 +3546,8 @@
  	 * and dialogs opened from inside another dialog (for example a confirm from a custom component) work.
  	 */
  	private pushExtensionDialog(component: ExtensionDialogComponent, blocked?: BlockedStatus): void {
@@ -102,7 +99,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/p
  		this.disposeActiveSelector();
  		this.extensionDialogs.push({ component, blocked });
  		this.showTopExtensionDialog();
-@@ -7376,6 +7422,7 @@
+@@ -8415,6 +8463,7 @@
  	}
  
  	stop(fullscreenExitOutput = this.settingsManager.getFullscreenExitOutput()): void {

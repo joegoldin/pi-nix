@@ -10,6 +10,20 @@ Scope: `opensec-git/Pi-Bolt` at `6fdcb5d915c7a158d1d489dbcdf663965b5a32d0` (tag 
 - Bolt uses Pi's agent directory unless configured otherwise. Neither build sandboxes its own extensions. Inlining an extension does not make it trusted: it still runs in the agent process and can start children or import code at run time. Do not supply an actual `auth.json`, real repository, credential-bearing environment, SSH/agent socket or real home for the trial.
 - The root npm lockfile adds `uqr@0.1.3`; the pre-existing registry entries retain their integrity values. This does not cover the native build chain. `.github/workflows/runtime.yml:93–108` bootstraps tools from network sources, and `.github/workflows/release.yml:147–208` has explicit digest exceptions for historical runtimes. This review did not establish that an exception was used for this release.
 
+## Plugin releases
+
+The independent reviewer compared all five packages in `extensions.json` with their published repository tags and npm artifacts. Only `pi-lens` changed. The npm registry signatures and archive hashes matched for all five. The reviewer verified Sigstore provenance for Lens, Synthetic, and Umans. Web Access and MCP Adapter did not advertise a provenance attestation.
+
+| Plugin | Reviewed release | Relevant trust boundary |
+| --- | --- | --- |
+| pi-web-access | 0.48.0 | Search and media features can send queries or files to external providers. Browser cookie access is opt-in. The published CLI and entry bundle are not checked into the release tag; a reproducible build was not verified. |
+| pi-lens | 4.6.0 | Runs project tools and language servers. Review project configuration before allowing tools to execute. |
+| pi-mcp-adapter | 7.0.1 | Can launch configured stdio servers and credential commands. Trust the config and server independently. |
+| @aliou/pi-synthetic | 0.32.2 | Uses authenticated provider endpoints and declares exact Pi AI, Chord, and Durable 1.5.0 peers. Loading its factory does not test those APIs on 1.9.0. |
+| pi-provider-umans | 1.5.1 | The configured base URL receives provider requests. The package is available but not enabled in the reviewed profile. |
+
+The review found no evidence of malicious behavior in the inspected paths. It was static: the reviewer did not run downloaded code, exercise providers, or audit every transitive dependency.
+
 ## Artifact checks
 
 The release's `SHA256SUMS.sig` verified against `keys/release.pub` from the tagged tree. For each pi-nix target, the JIT archive, matching compile kit and runtime matched that manifest and passed GitHub attestation verification restricted to the release workflow, exact tag and source digest. For the Darwin default (non-JIT) archive, the checksum and release attestation passed too. The fixed-output hashes of the nine JIT build inputs are in `coding-agent/bolt-release.nix`. Repeat both signature and attestation checks before changing any pin; a hash alone does not identify who supplied it.

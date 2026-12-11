@@ -1,8 +1,6 @@
-diff --git a/packages/coding-agent/src/core/extensions/types.ts b/packages/coding-agent/src/core/extensions/types.ts
-index 72f365e..8a46ee8 100644
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -183,6 +183,14 @@ export interface ExtensionUIContext {
+@@ -200,6 +200,14 @@
  	/** Set status text in the footer/status bar. Pass undefined to clear. */
  	setStatus(key: string, text: string | undefined): void;
  
@@ -17,11 +15,9 @@ index 72f365e..8a46ee8 100644
  	/** Set the working/loading message shown during streaming. Call with no argument to restore default. */
  	setWorkingMessage(message?: string): void;
  
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index e13bd1a..d073044 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -2853,6 +2853,7 @@ export class InteractiveMode {
+@@ -3391,6 +3391,7 @@
  			onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
  			onEditorInput: (handler) => this.addExtensionEditorInputListener(handler),
  			setStatus: (key, text) => this.setExtensionStatus(key, text),
@@ -29,7 +25,7 @@ index e13bd1a..d073044 100644
  			setWorkingMessage: (message) => {
  				this.workingMessage = message;
  				if (this.activeStatusIndicator?.kind === "working") {
-@@ -2919,6 +2920,7 @@ export class InteractiveMode {
+@@ -3471,6 +3472,7 @@
  		if (index === -1) return;
  		this.extensionDialogs.splice(index, 1);
  		if (index === this.extensionDialogs.length) this.showTopExtensionDialog();
@@ -37,7 +33,7 @@ index e13bd1a..d073044 100644
  	}
  
  	private showTopExtensionDialog(): void {
-@@ -2927,7 +2929,7 @@ export class InteractiveMode {
+@@ -3479,7 +3481,7 @@
  		this.editorContainer.clear();
  		this.editorContainer.addChild(component);
  		this.ui.setFocus(component, { preserveOverlayFocus: true });
@@ -46,7 +42,7 @@ index e13bd1a..d073044 100644
  		this.ui.requestRender();
  	}
  
-@@ -6660,6 +6662,7 @@ export class InteractiveMode {
+@@ -7475,6 +7477,7 @@
  		method: "api_key" | "oauth",
  	): Promise<void> {
  		this.programStatus.setBlocked("login", { kind: "auth", message: `Log in to ${providerName}` });
@@ -54,7 +50,7 @@ index e13bd1a..d073044 100644
  		try {
  			await this.session.modelRuntime.login(
  				providerId,
-@@ -6671,6 +6674,11 @@ export class InteractiveMode {
+@@ -7486,6 +7489,11 @@
  				},
  				{ getDeviceId: () => this.settingsManager.getOrCreateDeviceId() },
  			);
@@ -66,22 +62,19 @@ index e13bd1a..d073044 100644
  		} finally {
  			this.programStatus.setBlocked("login", undefined);
  		}
-diff --git a/packages/coding-agent/src/modes/interactive/program-status-reporter.ts b/packages/coding-agent/src/modes/interactive/program-status-reporter.ts
-index 4dac611..125e404 100644
 --- a/packages/coding-agent/src/modes/interactive/program-status-reporter.ts
 +++ b/packages/coding-agent/src/modes/interactive/program-status-reporter.ts
-@@ -1,7 +1,9 @@
+@@ -1,6 +1,8 @@
 -import type { ProgramStatus, Terminal } from "@earendil-works/pi-tui";
 +import { findProgramStatusEviction, type ProgramStatus, type Terminal } from "@earendil-works/pi-tui";
  import { APP_NAME } from "../../config.ts";
  import type { AgentSessionEvent } from "../../core/agent-session.ts";
- 
-+type ActivityStatus = Omit<ProgramStatus, "id" | "app"> & { aggregate?: false };
 +
++type ActivityStatus = Omit<ProgramStatus, "id" | "app"> & { aggregate?: false };
+ 
  export type BlockedStatus = { kind: NonNullable<ProgramStatus["kind"]>; message: string };
  
- function firstLine(text: string | undefined): string {
-@@ -19,6 +21,8 @@ export class ProgramStatusReporter {
+@@ -24,6 +26,8 @@
  	private readonly getSessionName: () => string | undefined;
  	private runActive = false;
  	private compacting = false;
@@ -90,7 +83,7 @@ index 4dac611..125e404 100644
  	/** Outcome of the current run, reported once it settles. */
  	private runResult: ProgramStatus = { state: "done" };
  	/** Status while no run is active. */
-@@ -26,6 +30,7 @@ export class ProgramStatusReporter {
+@@ -31,6 +35,7 @@
  	/** Open dialogs by source, in the order they opened. The most recent one is reported. */
  	private readonly blocked = new Map<string, BlockedStatus>();
  	private lastReport: string | undefined;
@@ -98,14 +91,14 @@ index 4dac611..125e404 100644
  
  	constructor(getTerminal: () => Terminal, getSessionName: () => string | undefined) {
  		this.getTerminal = getTerminal;
-@@ -36,8 +41,22 @@ export class ProgramStatusReporter {
+@@ -41,7 +46,21 @@
  		switch (event.type) {
  			case "agent_start":
  				this.runActive = true;
 +				this.retrying = false;
 +				this.tools.clear();
  				this.runResult = { state: "done" };
- 				break;
++				break;
 +			case "tool_execution_start":
 +				this.tools.set(event.toolCallId, event.toolName);
 +				break;
@@ -117,11 +110,10 @@ index 4dac611..125e404 100644
 +				break;
 +			case "auto_retry_end":
 +				this.retrying = false;
-+				break;
+ 				break;
  			case "message_end":
  				// The latest response decides the outcome, so a retried error is replaced by its successful retry.
- 				if (event.message.role !== "assistant") return;
-@@ -65,6 +84,8 @@ export class ProgramStatusReporter {
+@@ -70,6 +89,8 @@
  				break;
  			case "agent_settled":
  				this.runActive = false;
@@ -130,7 +122,7 @@ index 4dac611..125e404 100644
  				this.restingStatus = event.aborted ? { state: "idle" } : this.runResult;
  				break;
  			case "session_info_changed":
-@@ -83,10 +104,37 @@ export class ProgramStatusReporter {
+@@ -88,17 +109,44 @@
  		this.report();
  	}
  
@@ -168,10 +160,15 @@ index 4dac611..125e404 100644
  		this.runResult = { state: "done" };
  		this.restingStatus = { state: "idle" };
  		this.report();
-@@ -96 +144 @@ export class ProgramStatusReporter {
+ 	}
+ 
+ 	report(): void {
 -		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME };
 +		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME, title: this.getSessionName() };
-@@ -103,7 +151,16 @@ export class ProgramStatusReporter {
+ 		const key = JSON.stringify(status);
+ 		if (key === this.lastReport) return;
+ 		this.lastReport = key;
+@@ -108,7 +156,16 @@
  	private currentStatus(): ProgramStatus {
  		const blocked = [...this.blocked.values()].at(-1);
  		if (blocked) return { state: "blocked", ...blocked };
@@ -188,21 +185,17 @@ index 4dac611..125e404 100644
  		const status = this.runActive ? { state: "working" as const } : this.restingStatus;
  		if (status.state === "working" || status.state === "done") return { ...status, message: this.getSessionName() };
  		return status;
-diff --git a/packages/tui/src/index.ts b/packages/tui/src/index.ts
-index 8b4f9ea..f6fc159 100644
 --- a/packages/tui/src/index.ts
 +++ b/packages/tui/src/index.ts
-@@ -113,7 +113,7 @@ export { type RenderLatexOptions, renderLatex } from "./latex.ts";
- export { getNativeClipboard, type NativeClipboard } from "./native-platform.ts";
- export { oklabToOkhslLightness } from "./oklab.ts";
+@@ -124,7 +124,7 @@
+ 	takeProgramResumeToken,
+ } from "./program-resume.ts";
  // Program status reporting (OSC 7501)
 -export { formatProgramStatus, type ProgramStatus } from "./program-status.ts";
 +export { findProgramStatusEviction, formatProgramStatus, type ProgramStatus } from "./program-status.ts";
+ export { invalidateRenderedMarkdown } from "./rendered-markdown.ts";
  // Input buffering for batch splitting
  export { StdinBuffer, type StdinBufferEventMap, type StdinBufferOptions } from "./stdin-buffer.ts";
- // Terminal interface and implementations
-diff --git a/packages/tui/src/program-status.ts b/packages/tui/src/program-status.ts
-index 919b6fc..06446f9 100644
 --- a/packages/tui/src/program-status.ts
 +++ b/packages/tui/src/program-status.ts
 @@ -1,6 +1,6 @@
@@ -213,7 +206,7 @@ index 919b6fc..06446f9 100644
   *
   * Spec: https://www.superlogical.com/rex/docs/build/program-status
   */
-@@ -10,6 +10,12 @@ import { replaceControlCharacters } from "./utils.ts";
+@@ -10,6 +10,12 @@
  export interface ProgramStatus {
  	/** `clear` removes the status instead of reporting one. */
  	state: "idle" | "working" | "blocked" | "done" | "error" | "clear";
@@ -226,10 +219,12 @@ index 919b6fc..06446f9 100644
  	/** Stable program name, `[A-Za-z0-9_.+-]{1,32}`. Other values are omitted. */
  	app?: string;
  	/** What a blocked program waits for. Omitted for other states. */
-@@ -26,6 +32,24 @@ export function isProgramStatusReply(sequence: string): boolean {
+@@ -24,6 +30,24 @@
+ /** The reply to {@link PROGRAM_STATUS_QUERY}. Later spec revisions may add pairs after the `?`. */
+ export function isProgramStatusReply(sequence: string): boolean {
  	return /^\x1b\]7501;\?[^\x07\x1b]*(?:\x07|\x1b\\)$/.test(sequence);
- }
- 
++}
++
 +export interface ProgramStatusCapabilities { states: string[]; kinds: string[] }
 +const STATES = ["idle", "working", "done", "blocked", "error"];
 +const KINDS = ["permission", "question", "auth"];
@@ -246,12 +241,10 @@ index 919b6fc..06446f9 100644
 +
 +export function validProgramStatusId(id: string): boolean {
 +	return id.length <= 128 && id.split("/").length <= 8 && id.split("/").every(segment => APP_PATTERN.test(segment));
-+}
-+
+ }
+ 
  const APP_PATTERN = /^[A-Za-z0-9_.+-]{1,32}$/;
- /** Decoded `msg` limit. Its base64 encoding stays under the 2732-byte encoded limit. */
- const MAX_MESSAGE_BYTES = 2048;
-@@ -45,10 +69,26 @@ function truncateUtf8(text: string, maxBytes: number): string {
+@@ -45,10 +69,26 @@
  
  /** Encode a status report. Terminals discard reports whose text contains control characters, so they are replaced. */
  export function formatProgramStatus(status: ProgramStatus): string {
@@ -279,11 +272,9 @@ index 919b6fc..06446f9 100644
 +		?? entries.find(([id]) => !protectedSubtree(id, ["blocked"]))?.[0]
 +		?? entries[0]?.[0];
 +}
-diff --git a/packages/tui/src/terminal.ts b/packages/tui/src/terminal.ts
-index 55dab58..358192c 100644
 --- a/packages/tui/src/terminal.ts
 +++ b/packages/tui/src/terminal.ts
-@@ -4,8 +4,11 @@ import { setKittyProtocolActive } from "./keys.ts";
+@@ -4,8 +4,11 @@
  import { isNativeModifierPressed } from "./native-modifiers.ts";
  import { getNativePlatformHelper } from "./native-platform.ts";
  import {
@@ -295,7 +286,7 @@ index 55dab58..358192c 100644
  	PROGRAM_STATUS_QUERY,
  	type ProgramStatus,
  } from "./program-status.ts";
-@@ -176,7 +179,9 @@ export class ProcessTerminal implements Terminal {
+@@ -176,7 +179,9 @@
  	private stdinDataHandler?: (data: string) => void;
  	private progressInterval?: ReturnType<typeof setInterval>;
  	/** Latest program status, kept across stop() so start() can report it again. */
@@ -306,7 +297,7 @@ index 55dab58..358192c 100644
  	/** Whether the terminal confirmed OSC 7501 support since the last start(), or `PI_PROGRAM_STATUS=1`. */
  	private programStatusSupported = false;
  	/** The support query was sent and its DA1 sentinel has not arrived yet. */
-@@ -253,7 +258,8 @@ export class ProcessTerminal implements Terminal {
+@@ -253,7 +258,8 @@
  			if (isProgramStatusReply(sequence)) {
  				if (this.programStatusQueryPending) {
  					this.programStatusQueryPending = false;
@@ -316,7 +307,7 @@ index 55dab58..358192c 100644
  					this.writeProgramStatus();
  				}
  				return;
-@@ -307,6 +313,8 @@ export class ProcessTerminal implements Terminal {
+@@ -307,6 +313,8 @@
  		this.clearKeyboardProtocolNegotiationBuffer();
  		const programStatusOverride = process.env.PI_PROGRAM_STATUS;
  		this.programStatusSupported = programStatusOverride === "1";
@@ -325,7 +316,7 @@ index 55dab58..358192c 100644
  		this.programStatusQueryPending = programStatusOverride !== "1" && programStatusOverride !== "0";
  		const programStatusQuery = this.programStatusQueryPending ? PROGRAM_STATUS_QUERY : "";
  		process.stdout.write(`${KITTY_KEYBOARD_PROTOCOL_QUERY}${programStatusQuery}${DEVICE_ATTRIBUTES_QUERY}`);
-@@ -482,9 +490,10 @@ export class ProcessTerminal implements Terminal {
+@@ -482,9 +490,10 @@
  		if (this.clearProgressInterval()) {
  			process.stdout.write(TERMINAL_PROGRESS_CLEAR_SEQUENCE);
  		}
@@ -339,7 +330,7 @@ index 55dab58..358192c 100644
  		}
  		this.programStatusSupported = false;
  		this.programStatusQueryPending = false;
-@@ -549,6 +558,17 @@ export class ProcessTerminal implements Terminal {
+@@ -549,6 +558,17 @@
  
  	write(data: string): void {
  		process.stdout.write(data);
@@ -357,12 +348,18 @@ index 55dab58..358192c 100644
  		if (this.writeLogPath) {
  			try {
  				fs.appendFileSync(this.writeLogPath, data, { encoding: "utf8" });
-@@ -604,16 +624,45 @@ export class ProcessTerminal implements Terminal {
+@@ -604,14 +624,43 @@
  	}
  
  	setProgramStatus(status: ProgramStatus): void {
 -		this.programStatus = status.state === "clear" ? undefined : status;
 -		if (this.programStatusSupported) process.stdout.write(formatProgramStatus(status));
+-	}
+-
+-	private writeProgramStatus(): void {
+-		if (this.programStatusSupported && this.programStatus) {
+-			process.stdout.write(formatProgramStatus(this.programStatus));
+-		}
 +		if (!formatProgramStatus(status)) return;
 +		const key = status.id ?? "";
 +		if (status.state === "clear") {
@@ -381,17 +378,14 @@ index 55dab58..358192c 100644
 +			this.programStatuses.set(key, { ...status });
 +		}
 +		this.emitProgramStatus(status);
- 	}
- 
--	private writeProgramStatus(): void {
--		if (this.programStatusSupported && this.programStatus) {
--			process.stdout.write(formatProgramStatus(this.programStatus));
++	}
++
 +	private writeProgramStatus(activeOnly = false): void {
 +		for (const status of this.programStatuses.values()) {
 +			if (!activeOnly || (status.state !== "done" && status.state !== "error")) this.emitProgramStatus(status);
- 		}
- 	}
- 
++		}
++	}
++
 +	private emitProgramStatus(status: ProgramStatus): void {
 +		if (!this.programStatusSupported) return;
 +		const capabilities = this.programStatusCapabilities;
@@ -403,16 +397,12 @@ index 55dab58..358192c 100644
 +			if (status.kind && !capabilities.kinds.includes(status.kind)) status = { ...status, kind: undefined };
 +		}
 +		process.stdout.write(formatProgramStatus(status));
-+	}
-+
+ 	}
+ 
  	setProgress(active: boolean): void {
- 		if (active) {
- 			// OSC 9;4;3 - indeterminate progress
-diff --git a/packages/tui/test/terminal.test.ts b/packages/tui/test/terminal.test.ts
-index 8f8ce0e..1f0f32b 100644
 --- a/packages/tui/test/terminal.test.ts
 +++ b/packages/tui/test/terminal.test.ts
-@@ -243,7 +243,7 @@ describe("ProcessTerminal Kitty keyboard protocol negotiation", () => {
+@@ -243,7 +243,7 @@
  	// #10607
  	describe("program status (OSC 7501)", () => {
  		const working = "\x1b]7501;state=working:app=pi\x1b\\";
@@ -421,7 +411,7 @@ index 8f8ce0e..1f0f32b 100644
  
  		function withOverride(value: string | undefined, fn: () => void): void {
  			const previous = process.env.PI_PROGRAM_STATUS;
-@@ -339,14 +339,15 @@ describe("ProcessTerminal Kitty keyboard protocol negotiation", () => {
+@@ -339,14 +339,15 @@
  			});
  		});
  

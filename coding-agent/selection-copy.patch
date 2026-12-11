@@ -1,7 +1,7 @@
 --- a/packages/tui/src/utils.ts
 +++ b/packages/tui/src/utils.ts
-@@ -950,7 +950,7 @@
- 	for (const line of lines) Number(line);
+@@ -1492,14 +1492,15 @@
+ 	return { ...wrap, lines };
  }
  
 -export function wrapTextWithAnsi(text: string, width: number): string[] {
@@ -9,7 +9,16 @@
  	if (!text) {
  		return [""];
  	}
-@@ -965,7 +965,9 @@
+ 
+ 	// One line (what Markdown and most components wrap): no ANSI state to carry over to a line after it.
+ 	if (text.indexOf("\n") === -1 && text.indexOf("\r") === -1) {
+-		return wrapSingleLine(text, width);
++		const wrapped = wrapSingleLine(text, width);
++		return trackCopyWraps && isCopyTrackingEnabled() ? annotateCopyWraps(wrapped, text) : wrapped;
+ 	}
+ 
+ 	// Handle newlines by processing each line separately
+@@ -1513,7 +1514,9 @@
  		// Prepend active ANSI codes from previous lines (except for first line)
  		const prefix = result.length > 0 ? tracker.getActiveCodes() : "";
  		const wrappedLines = wrapSingleLine(prefix + inputLine, width);
@@ -19,8 +28,8 @@
 +		for (const wrappedLine of copyLines) {
  			result.push(wrappedLine);
  		}
- 		// Update tracker with codes from this line for next iteration
-@@ -973,6 +975,108 @@
+ 		// Update tracker with codes from this line for the next one (the last line has none after it)
+@@ -1521,6 +1524,108 @@
  	}
  
  	return result.length > 0 ? result : [""];
@@ -128,7 +137,7 @@
 +	}
  }
  
- function wrapSingleLine(line: string, width: number): string[] {
+ /**
 --- a/packages/tui/src/components/editor.ts
 +++ b/packages/tui/src/components/editor.ts
 @@ -16,6 +16,8 @@
@@ -140,7 +149,7 @@
  	getGraphemeSegmenter,
  	getWordSegmenter,
  	isWhitespaceChar,
-@@ -231,6 +233,7 @@
+@@ -409,6 +411,7 @@
  
  interface LayoutLine {
  	text: string;
@@ -148,7 +157,7 @@
  	hasCursor: boolean;
  	cursorPos?: number;
  }
-@@ -566,7 +569,9 @@
+@@ -904,7 +907,9 @@
  		const rightPadding = leftPadding;
  
  		// Render top border (with scroll indicator if scrolled down)
@@ -159,7 +168,7 @@
  
  		// Render each visible layout line
  		// Emit hardware cursor marker when focused so TUI can position the
-@@ -574,8 +579,9 @@
+@@ -912,8 +917,9 @@
  		// autocomplete (e.g. slash-command menu) is visible.
  		const emitCursorMarker = this.focused;
  
@@ -170,7 +179,7 @@
  			let lineVisibleWidth = visibleWidth(layoutLine.text);
  			let cursorInPadding = false;
  
-@@ -599,7 +605,7 @@
+@@ -936,7 +942,7 @@
  				} else {
  					// Cursor is at the end - add highlighted space
  					const cursor = renderFakeCursor(" ");
@@ -179,7 +188,7 @@
  					lineVisibleWidth = lineVisibleWidth + 1;
  					// If cursor overflows content width into the padding, flag it
  					if (lineVisibleWidth > contentWidth && paddingX > 0) {
-@@ -613,12 +619,14 @@
+@@ -950,12 +956,14 @@
  			const lineRightPadding = cursorInPadding ? rightPadding.slice(1) : rightPadding;
  
  			// Render the line (no side borders, just horizontal lines above and below)
@@ -194,9 +203,9 @@
 +		const bottomBorder = this.renderBottomBorder(width, linesBelow);
 +		result.push(markCopyText(bottomBorder, copySource, 0, "", "skip"));
  
- 		// Add autocomplete list if active
- 		this.renderedAutocompleteHeight = 0;
-@@ -1083,12 +1091,14 @@
+ 		if (!showAutocomplete) {
+ 			this.renderedText = {
+@@ -1398,12 +1406,14 @@
  					if (hasCursorInChunk) {
  						layoutLines.push({
  							text: chunk.text,
@@ -213,20 +222,14 @@
  					}
 --- a/packages/tui/src/components/text.ts
 +++ b/packages/tui/src/components/text.ts
-@@ -1,5 +1,11 @@
- import type { Component } from "../tui.ts";
+@@ -1,5 +1,5 @@
+ import { type Component, markReportsChanges, markStableRender, reportRenderChange } from "../tui.ts";
 -import { applyBackgroundToLine, flattenLines, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
-+import {
-+	applyBackgroundToLine,
-+	flattenLines,
-+	isCopyTrackingEnabled,
-+	visibleWidth,
-+	wrapTextWithAnsi,
-+} from "../utils.ts";
++import { applyBackgroundToLine, flattenLines, isCopyTrackingEnabled, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
  
  /**
   * Text component - displays multi-line text with word wrapping
-@@ -13,6 +19,7 @@
+@@ -13,6 +13,7 @@
  	// Cache for rendered output
  	private cachedText?: string;
  	private cachedWidth?: number;
@@ -234,9 +237,9 @@
  	private cachedLines?: string[];
  
  	constructor(text: string = "", paddingX: number = 1, paddingY: number = 1, customBgFn?: (text: string) => string) {
-@@ -51,7 +58,12 @@
+@@ -54,7 +55,12 @@
  
- 	render(width: number): string[] {
+ 	render(width: number): readonly string[] {
  		// Check cache
 -		if (this.cachedLines && this.cachedText === this.text && this.cachedWidth === width) {
 +		if (
@@ -248,7 +251,7 @@
  			return this.cachedLines;
  		}
  
-@@ -60,6 +72,7 @@
+@@ -63,6 +69,7 @@
  			const result: string[] = [];
  			this.cachedText = this.text;
  			this.cachedWidth = width;
@@ -256,7 +259,7 @@
  			this.cachedLines = result;
  			return result;
  		}
-@@ -72,7 +85,7 @@
+@@ -75,7 +82,7 @@
  		const contentWidth = Math.max(1, width - paddingX * 2);
  
  		// Wrap text (this preserves ANSI codes but does NOT pad)
@@ -265,7 +268,7 @@
  
  		// Add margins and background to each line
  		const leftMargin = " ".repeat(paddingX);
-@@ -108,6 +121,7 @@
+@@ -111,6 +118,7 @@
  		// Update cache
  		this.cachedText = this.text;
  		this.cachedWidth = width;
@@ -275,102 +278,130 @@
  		return result.length > 0 ? result : [""];
 --- a/packages/tui/src/components/markdown.ts
 +++ b/packages/tui/src/components/markdown.ts
-@@ -3,7 +3,15 @@
- import { renderLatex } from "../latex.ts";
+@@ -1,4 +1,5 @@
+ import type { Lexer, Marked, Token, Tokenizer, TokenizerExtension, Tokens } from "marked";
 +import { tableCopyMarker } from "../table-copy.ts";
- import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
- import type { Component } from "../tui.ts";
--import { applyBackgroundToLine, cjkPunctuationRegex, flattenLines, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
-+import {
-+	applyBackgroundToLine,
-+	cjkPunctuationRegex,
-+	flattenLines,
+ import { renderLatex } from "../latex.ts";
+ import { marked, markedCjkFriendly } from "../marked-module.ts";
+ import { invalidateRenderedMarkdown, renderedMarkdownGeneration } from "../rendered-markdown.ts";
+@@ -20,6 +21,7 @@
+ 	INTERNED_LINE_LENGTH,
+ 	internLine,
+ 	isWebLink,
 +	isCopyTrackingEnabled,
-+	visibleWidth,
-+	wrapTextWithAnsi,
-+} from "../utils.ts";
+ 	localFileLinkTarget,
+ 	type SanitizedTerminalText,
+ 	sanitizeTerminalText,
+@@ -1112,6 +1114,7 @@
  
- const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
+ /** Everything a block's lines depend on besides its token and the type of the token after it. */
+ interface RenderSettings {
++	copyTracking: boolean;
+ 	generation: number;
+ 	width: number;
+ 	paddingX: number;
+@@ -1131,7 +1134,7 @@
+ function sameSettings(a: RenderSettings, b: RenderSettings): boolean {
+ 	return (
+ 		a === b ||
+-		(a.generation === b.generation &&
++		(a.generation === b.generation && a.copyTracking === b.copyTracking &&
+ 			a.width === b.width &&
+ 			a.paddingX === b.paddingX &&
+ 			a.theme === b.theme &&
+@@ -1450,6 +1453,7 @@
+ 	private defaultStylePrefix?: string;
  
-@@ -318,6 +325,7 @@
  	// Cache for rendered output
++	private cachedCopyTracking = false;
  	private cachedText?: string;
  	private cachedWidth?: number;
-+	private cachedCopyTracking = false;
  	private cachedLines?: string[];
- 	// Parsed tokens depend only on the source, so they survive theme and width invalidation. Held weakly: a token tree is
- 	// about ten times the size of its source, and every message of a long transcript keeps a Markdown component. The
-@@ -367,7 +375,12 @@
+@@ -1576,6 +1580,7 @@
+ 		const style = this.defaultTextStyle;
+ 		return {
+ 			generation: renderedMarkdownGeneration(),
++			copyTracking: isCopyTrackingEnabled(),
+ 			width,
+ 			paddingX: this.paddingX,
+ 			theme: this.theme,
+@@ -1597,6 +1602,8 @@
+ 	 * (wraps). The result is shared: not to be modified.
+ 	 */
+ 	private wrapLine(line: string, width: number): readonly string[] {
++		// Copy spans identify one source line; identical text in another row must not reuse its markers.
++		if (isCopyTrackingEnabled()) return wrapTextWithAnsi(line, width, true);
+ 		if (!markdownCaching || !memos) {
+ 			return wrapTextWithAnsi(line, width);
+ 		}
+@@ -1735,7 +1742,7 @@
+ 
+ 	private canResumeParagraph(token: Token | undefined): token is Tokens.Paragraph {
+ 		return (
+-			token?.type === "paragraph" && token.raw.length >= 1024 && markdownCaching && memos && !this.options.complete
++			!isCopyTrackingEnabled() && token?.type === "paragraph" && token.raw.length >= 1024 && markdownCaching && memos && !this.options.complete
+ 		);
+ 	}
+ 
+@@ -1764,7 +1771,7 @@
+ 			parts = this.tableParts(table, contentWidth, nextTokenType, undefined, settings);
+ 			// (Part 0 is the header. The last row has no border below it, and a table can lose its last row: a line that
+ 			// grows into a list item ends the table instead.)
+-			shared = Math.min(resumed?.shared ?? 0, table.rows.length - 1) + 1;
++			shared = settings.copyTracking ? 0 : Math.min(resumed?.shared ?? 0, table.rows.length - 1) + 1;
+ 		}
+ 		if (parts === undefined || shared <= 0) return parts;
+ 		const from = resumed?.from.deref();
+@@ -1962,19 +1969,20 @@
  
  	render(width: number): string[] {
  		// Check cache
 -		if (this.cachedLines && this.cachedText === this.text && this.cachedWidth === width) {
-+		if (
-+			this.cachedLines &&
-+			this.cachedText === this.text &&
-+			this.cachedWidth === width &&
-+			this.cachedCopyTracking === isCopyTrackingEnabled()
-+		) {
++		if (this.cachedLines && this.cachedCopyTracking === isCopyTrackingEnabled() && this.cachedText === this.text && this.cachedWidth === width) {
  			return this.cachedLines;
  		}
+ 		// (Rendered last as live lines, for the same text and width: what that render would have kept, with nothing in its
+ 		// place for an empty result.)
+-		const rendered = this.cachedText === this.text && this.cachedWidth === width;
++		const rendered = this.cachedCopyTracking === isCopyTrackingEnabled() && this.cachedText === this.text && this.cachedWidth === width;
  
-@@ -382,6 +395,7 @@
+ 		const prepared = this.tokensFor(width);
+ 		if (this.paragraphWrap && !this.canResumeParagraph(prepared?.tokens.at(-1))) this.paragraphWrap = undefined;
+ 		if (!prepared) {
+ 			const result: string[] = [];
  			// Update cache
- 			this.cachedText = this.text;
- 			this.cachedWidth = width;
+-			this.cachedText = this.text;
 +			this.cachedCopyTracking = isCopyTrackingEnabled();
++		this.cachedText = this.text;
+ 			this.cachedWidth = width;
  			this.cachedLines = result;
  			return result;
- 		}
-@@ -411,7 +425,11 @@
- 			const nextTokenType = tokens[i + 1]?.type;
- 			const reused = reuseBlocks ? (blocks.get(token.raw) ?? previousBlocks?.get(token.raw)) : undefined;
- 			const block = reused ?? { width: -1, nextTokenType, lines: [], highlightedCode: new Map() };
--			if (block.width !== width || block.nextTokenType !== nextTokenType) {
-+			if (
-+				block.width !== width ||
-+				block.nextTokenType !== nextTokenType ||
-+				this.cachedCopyTracking !== isCopyTrackingEnabled()
-+			) {
- 				this.renderBlock(block, token, nextTokenType, width, contentWidth);
- 			}
- 			if (reuseBlocks) blocks.set(token.raw, block);
-@@ -436,6 +454,7 @@
+@@ -2002,6 +2010,7 @@
+ 		this.keepWraps();
+ 
  		// Update cache
++		this.cachedCopyTracking = isCopyTrackingEnabled();
  		this.cachedText = this.text;
  		this.cachedWidth = width;
-+		this.cachedCopyTracking = isCopyTrackingEnabled();
  		this.cachedLines = result;
- 
- 		return result.length > 0 ? result : [""];
-@@ -459,7 +478,7 @@
- 				lines.push(line);
- 				continue;
- 			}
--			for (const wrappedLine of wrapTextWithAnsi(line, contentWidth)) {
-+			for (const wrappedLine of wrapTextWithAnsi(line, contentWidth, true)) {
- 				const lineWithMargins = leftMargin + wrappedLine + rightMargin;
- 				if (bgFn) {
- 					lines.push(applyBackgroundToLine(lineWithMargins, width, bgFn));
-@@ -727,7 +746,7 @@
- 
- 				for (const quoteLine of renderedQuoteLines) {
- 					const styledLine = applyQuoteStyle(quoteLine);
--					const wrappedLines = wrapTextWithAnsi(styledLine, quoteContentWidth);
-+					const wrappedLines = wrapTextWithAnsi(styledLine, quoteContentWidth, true);
- 					for (const wrappedLine of wrappedLines) {
- 						lines.push(this.theme.quoteBorder("│ ") + wrappedLine);
- 					}
-@@ -931,7 +950,7 @@
- 
- 				const itemLines = this.renderToken(itemToken, itemWidth, undefined, styleContext);
- 				for (const line of itemLines) {
--					for (const wrappedLine of wrapTextWithAnsi(line, itemWidth)) {
-+					for (const wrappedLine of wrapTextWithAnsi(line, itemWidth, true)) {
- 						const linePrefix = renderedAnyLine ? continuationPrefix : firstPrefix;
- 						lines.push(linePrefix + wrappedLine);
- 						renderedAnyLine = true;
-@@ -973,7 +992,7 @@
+@@ -2022,7 +2031,7 @@
+ 	renderLive(width: number): LiveLines {
+ 		const live = this.live;
+ 		const lines = live.array;
+-		const rendered = this.cachedText === this.text && this.cachedWidth === width;
++		const rendered = this.cachedCopyTracking === isCopyTrackingEnabled() && this.cachedText === this.text && this.cachedWidth === width;
+ 		if (rendered && live.text === this.text && live.width === width) {
+ 			// What render() returns when nothing changed: the result kept, not the line in place of an empty one.
+ 			if (live.substituted) {
+@@ -2036,6 +2045,7 @@
+ 		if (this.paragraphWrap && !this.canResumeParagraph(prepared?.tokens.at(-1))) this.paragraphWrap = undefined;
+ 		live.text = this.text;
+ 		live.width = width;
++		this.cachedCopyTracking = isCopyTrackingEnabled();
+ 		this.cachedText = this.text;
+ 		this.cachedWidth = width;
+ 		this.cachedLines = undefined;
+@@ -2719,7 +2729,7 @@
  	 * consistently with the rest of the renderer.
  	 */
  	private wrapCellText(text: string, maxWidth: number, stylePrefix = ""): string[] {
@@ -379,67 +410,67 @@
  		return lines.map((line, index) => {
  			// Reset text styles after each non-final fragment, then restore the surrounding style before padding and borders.
  			const styleReset = index < lines.length - 1 ? "\x1b[22;23;24;25;27;28;29;39m" : "";
-@@ -1004,7 +1023,7 @@
- 		const availableForCells = availableWidth - borderOverhead;
- 		if (availableForCells < numCols) {
+@@ -2743,7 +2753,7 @@
+ 				return [];
+ 			}
  			// Too narrow to render a stable table. Fall back to raw markdown.
 -			const fallbackLines = token.raw ? wrapTextWithAnsi(token.raw, availableWidth) : [];
 +			const fallbackLines = token.raw ? wrapTextWithAnsi(token.raw, availableWidth, true) : [];
  			if (nextTokenType && nextTokenType !== "space") {
  				fallbackLines.push("");
  			}
---- a/packages/tui/src/components/markdown.ts
-+++ b/packages/tui/src/components/markdown.ts
-@@ -1125,9 +1125,11 @@
- 			}
- 		}
+@@ -2801,13 +2811,14 @@
  
+ 		const columnWidths = this.tableColumnWidths(naturalWidths, minWordWidths, availableWidth, availableForCells);
+ 		const stylePrefix = styleContext?.stylePrefix;
 +		const mark = tableCopyMarker(columnWidths);
-+
- 		// Render top border
- 		const topBorderCells = columnWidths.map((w) => "─".repeat(w));
--		lines.push(`┌─${topBorderCells.join("─┬─")}─┐`);
-+		lines.push(mark(`┌─${topBorderCells.join("─┬─")}─┐`));
+ 		const separatorLine = `├─${columnWidths.map((w) => "─".repeat(w)).join("─┼─")}─┤`;
+ 		const render = (part: number): string[] => {
+ 			const lines: string[] = [];
+ 			if (part === 0) {
+ 				// Render top border
+ 				const topBorderCells = columnWidths.map((w) => "─".repeat(w));
+-				lines.push(`┌─${topBorderCells.join("─┬─")}─┐`);
++				lines.push(mark(`┌─${topBorderCells.join("─┬─")}─┐`));
  
- 		// Render header with wrapping
- 		const headerCellLines: string[][] = token.header.map((cell, i) => {
-@@ -1142,13 +1144,13 @@
- 				const padded = text + " ".repeat(Math.max(0, columnWidths[colIdx] - visibleWidth(text)));
- 				return this.theme.bold(padded);
- 			});
--			lines.push(`│ ${rowParts.join(" │ ")} │`);
-+			lines.push(mark(`│ ${rowParts.join(" │ ")} │`, 0));
- 		}
+ 				// Render header with wrapping
+ 				const headerCellLines: string[][] = header.texts.map((text, i) =>
+@@ -2821,18 +2832,18 @@
+ 						const padded = text + " ".repeat(Math.max(0, columnWidths[colIdx]! - visibleWidth(text)));
+ 						return this.theme.bold(padded);
+ 					});
+-					lines.push(`│ ${rowParts.join(" │ ")} │`);
++					lines.push(mark(`│ ${rowParts.join(" │ ")} │`, 0));
+ 				}
  
- 		// Render separator
- 		const separatorCells = columnWidths.map((w) => "─".repeat(w));
- 		const separatorLine = `├─${separatorCells.join("─┼─")}─┤`;
--		lines.push(separatorLine);
-+		lines.push(mark(separatorLine));
+ 				// Render separator
+-				lines.push(separatorLine);
++				lines.push(mark(separatorLine));
+ 				return lines;
+ 			}
+ 			const rowIndex = part - 1;
+ 			if (rowIndex === rows.length) {
+ 				// Render bottom border
+ 				const bottomBorderCells = columnWidths.map((w) => "─".repeat(w));
+-				lines.push(`└─${bottomBorderCells.join("─┴─")}─┘`);
++				lines.push(mark(`└─${bottomBorderCells.join("─┴─")}─┘`));
  
- 		// Render rows with wrapping
- 		for (let rowIndex = 0; rowIndex < token.rows.length; rowIndex++) {
-@@ -1164,17 +1166,17 @@
+ 				if (nextTokenType && nextTokenType !== "space") {
+ 					lines.push(""); // Add spacing after table
+@@ -2851,11 +2862,11 @@
  					const text = cellLines[lineIdx] || "";
- 					return text + " ".repeat(Math.max(0, columnWidths[colIdx] - visibleWidth(text)));
+ 					return text + " ".repeat(Math.max(0, columnWidths[colIdx]! - visibleWidth(text)));
  				});
 -				lines.push(`│ ${rowParts.join(" │ ")} │`);
 +				lines.push(mark(`│ ${rowParts.join(" │ ")} │`, rowIndex + 1));
  			}
  
- 			if (rowIndex < token.rows.length - 1) {
+ 			if (rowIndex < rows.length - 1) {
 -				lines.push(separatorLine);
 +				lines.push(mark(separatorLine));
  			}
- 		}
- 
- 		// Render bottom border
- 		const bottomBorderCells = columnWidths.map((w) => "─".repeat(w));
--		lines.push(`└─${bottomBorderCells.join("─┴─")}─┘`);
-+		lines.push(mark(`└─${bottomBorderCells.join("─┴─")}─┘`));
- 
- 		if (nextTokenType && nextTokenType !== "space") {
- 			lines.push(""); // Add spacing after table
+ 			return lines;
+ 		};
 --- /dev/null
 +++ b/packages/tui/src/table-copy.ts
 @@ -0,0 +1,110 @@
@@ -555,7 +586,8 @@
 +}
 --- a/packages/tui/src/tui-alt-screen.ts
 +++ b/packages/tui/src/tui-alt-screen.ts
-@@ -49,6 +49,9 @@
+@@ -49,7 +49,10 @@
+ 	VIEWPORT_TUI,
  	type ViewportTUI,
  } from "./tui.ts";
 +import { copyTableSelection, getTableSelection } from "./table-copy.ts";
@@ -565,15 +597,76 @@
  	extractAnsiCode,
  	getGraphemeCellRange,
  	getOsc8LinkAtColumn,
-@@ -1534,17 +1536,29 @@
- 			if (!box?.scrollContentLines) return undefined;
- 			sourceLines = box.scrollContentLines;
- 		}
+@@ -246,6 +249,7 @@
+ 	readonly mode = "fullscreen" as const;
+ 	readonly [VIEWPORT_TUI] = true as const;
+ 	private previousScreen: string[] = [];
++	private selectionScreen?: readonly string[];
+ 	private previousScreenWidth = 0;
+ 	private previousScreenHeight = 0;
+ 	// Each row has two forms: resolved for composition, then finished for the terminal. Keep the
+@@ -375,6 +379,14 @@
+ 		return this.getActiveSelectionText() !== undefined;
+ 	}
+ 
++	/** Whether clipboard handling must use the native whole-cell selection instead of a custom text provider. */
++	isActiveTableSelection(): boolean {
++		const selection = this.getSelectionBounds();
++		if (!selection || this.selectionGranularity !== "character") return false;
++		const lines = this.getSelectionSourceLines(selection.start);
++		return !!lines && getTableSelection(lines, selection.start, selection.end) !== undefined;
++	}
++
+ 	/** Copy the active fullscreen text selection, if any, using the configured selection clipboard path. */
+ 	async copyActiveSelectionToClipboard(): Promise<boolean> {
+ 		const text = this.getActiveSelectionText();
+@@ -651,6 +663,7 @@
+ 		this.finishInputs = [];
+ 		this.resolvedRows = [];
+ 		this.imageRows = new Set();
++		this.selectionScreen = undefined;
+ 		this.previousScreenWidth = 0;
+ 		this.previousScreenHeight = 0;
+ 		this.currentLayout = undefined;
+@@ -1504,12 +1517,15 @@
+ 		};
+ 	}
+ 
++	private getSelectionSourceLines(point: SelectionPoint): readonly string[] | undefined {
++		if (point.scrollView) {
++			return this.currentLayout && getScrollViewBox(this.currentLayout, point.scrollView)?.scrollContentLines;
++		}
++		return this.selectionScreen ?? this.previousScreen;
++	}
++
+ 	private getSelectionSourceLine(point: SelectionPoint): string {
+-		if (point.scrollView && this.currentLayout) {
+-			const lines = getScrollViewBox(this.currentLayout, point.scrollView)?.scrollContentLines;
+-			if (lines) return lines[point.row] ?? "";
+-		}
+-		return this.previousScreen[point.row] ?? "";
++		return this.getSelectionSourceLines(point)?.[point.row] ?? "";
+ 	}
+ 
+ 	private getWordSelection(point: SelectionPoint): SelectionRange | undefined {
+@@ -1783,24 +1799,31 @@
+ 	private getActiveSelectionText(): string | undefined {
+ 		const selection = this.getSelectionBounds();
+ 		if (!selection) return undefined;
+-		let sourceLines: readonly string[] = this.previousScreen;
+-		if (selection.start.scrollView) {
+-			if (!this.currentLayout) return undefined;
+-			const box = getScrollViewBox(this.currentLayout, selection.start.scrollView);
+-			if (!box?.scrollContentLines) return undefined;
+-			sourceLines = box.scrollContentLines;
+-		}
+-		const lines: string[] = [];
++		const sourceLines = this.getSelectionSourceLines(selection.start);
++		if (!sourceLines) return undefined;
 +		if (this.selectionGranularity === "character") {
 +			const table = getTableSelection(sourceLines, selection.start, selection.end);
 +			if (table) return copyTableSelection(sourceLines, table) || undefined;
 +		}
--		const lines: string[] = [];
 +		let text = "";
 +		let copiedRow = false;
 +		let previous: ReturnType<typeof getCopySpan>;
@@ -603,7 +696,7 @@
  		return text.length === 0 ? undefined : text;
  	}
  
-@@ -1635,6 +1635,9 @@
+@@ -1932,6 +1955,9 @@
  		const selection = this.getSelectionBounds();
  		if (!selection) return screen;
  		let screenSelection = selection;
@@ -613,7 +706,7 @@
  		let minRow = 0;
  		let maxRow = screen.length - 1;
  		let minColumn = 0;
-@@ -1643,6 +1646,9 @@
+@@ -1940,6 +1966,9 @@
  			if (!layout) return screen;
  			const box = getScrollViewBox(layout, selection.start.scrollView);
  			if (!box) return screen;
@@ -623,7 +716,7 @@
  			minRow = Math.max(0, box.rect.y, box.clip.y);
  			maxRow = Math.min(screen.length - 1, box.rect.y + box.rect.height - 1, box.clip.y + box.clip.height - 1);
  			minColumn = Math.max(0, box.rect.x, box.clip.x);
-@@ -1660,23 +1666,31 @@
+@@ -1957,23 +1986,31 @@
  				},
  			};
  		}
@@ -663,89 +756,25 @@
  		});
  	}
  
-@@ -1817,9 +1824,9 @@
- 		const requestViewRender = () => this.requestViewRender();
- 		const reusableOutput = this.contentChanged ? undefined : this.currentLayout?.renderCache;
+@@ -2164,7 +2201,7 @@
+ 		// then costs O(viewport). Completing or trimming the document above changed it.
+ 		const reusableOutput = this.contentChanged || documentChanged ? undefined : this.currentLayout?.renderCache;
  		this.contentChanged = false;
 -		let nextLayout = renderLayoutFrame(root, width, height, requestViewRender, reusableOutput);
 +		let nextLayout = withCopyTracking(() => renderLayoutFrame(root, width, height, requestViewRender, reusableOutput));
+ 		const primary = nextLayout.primaryScrollView ?? this.implicitScrollView;
+ 		if (this.onViewportFollowEnd && view === primary && !wasFollowing && view.isFollowingEnd) {
+ 			// A shrinking document can bring a detached viewport back to the end without a scroll event.
+@@ -2186,7 +2223,7 @@
+ 			nextLayout = renderLayoutFrame(root, width, height, requestViewRender);
+ 		}
  		if (this.refreshSearch(nextLayout)) {
 -			nextLayout = renderLayoutFrame(root, width, height, requestViewRender, nextLayout.renderCache);
 +			nextLayout = withCopyTracking(() => renderLayoutFrame(root, width, height, requestViewRender, nextLayout.renderCache));
  		}
- 		// Resolve fake cursors before highlighting and compositing, which only track SGR codes
- 		let screen = this.resolveFakeCursors(nextLayout.lines.map((line) => line.replace(OSC133_ZONE_PREFIX, "")));
---- a/packages/tui/src/tui-alt-screen.ts
-+++ b/packages/tui/src/tui-alt-screen.ts
-@@ -209,6 +209,7 @@
- 	readonly mode = "fullscreen" as const;
- 	readonly [VIEWPORT_TUI] = true as const;
- 	private previousScreen: string[] = [];
-+	private selectionScreen?: readonly string[];
- 	private lastDocument: string[] = [];
- 	private previousScreenWidth = 0;
- 	private previousScreenHeight = 0;
-@@ -315,6 +316,14 @@
- 		return this.getActiveSelectionText() !== undefined;
- 	}
- 
-+	/** Whether clipboard handling must use the native whole-cell selection instead of a custom text provider. */
-+	isActiveTableSelection(): boolean {
-+		const selection = this.getSelectionBounds();
-+		if (!selection || this.selectionGranularity !== "character") return false;
-+		const lines = this.getSelectionSourceLines(selection.start);
-+		return !!lines && getTableSelection(lines, selection.start, selection.end) !== undefined;
-+	}
-+
- 	/** Copy the active fullscreen text selection, if any, using the configured selection clipboard path. */
- 	async copyActiveSelectionToClipboard(): Promise<boolean> {
- 		const text = this.getActiveSelectionText();
-@@ -503,6 +512,7 @@
- 
- 	protected override resetRenderState(): void {
- 		this.previousScreen = [];
-+		this.selectionScreen = undefined;
- 		this.previousScreenWidth = 0;
- 		this.previousScreenHeight = 0;
- 		this.currentLayout = undefined;
-@@ -1203,12 +1213,15 @@
- 		};
- 	}
- 
-+	private getSelectionSourceLines(point: SelectionPoint): readonly string[] | undefined {
-+		if (point.scrollView) {
-+			return this.currentLayout && getScrollViewBox(this.currentLayout, point.scrollView)?.scrollContentLines;
-+		}
-+		return this.selectionScreen ?? this.previousScreen;
-+	}
-+
- 	private getSelectionSourceLine(point: SelectionPoint): string {
--		if (point.scrollView && this.currentLayout) {
--			const lines = getScrollViewBox(this.currentLayout, point.scrollView)?.scrollContentLines;
--			if (lines) return lines[point.row] ?? "";
--		}
--		return this.previousScreen[point.row] ?? "";
-+		return this.getSelectionSourceLines(point)?.[point.row] ?? "";
- 	}
- 
- 	private getWordSelection(point: SelectionPoint): SelectionRange | undefined {
-@@ -1478,13 +1491,8 @@
- 	private getActiveSelectionText(): string | undefined {
- 		const selection = this.getSelectionBounds();
- 		if (!selection) return undefined;
--		let sourceLines: readonly string[] = this.previousScreen;
--		if (selection.start.scrollView) {
--			if (!this.currentLayout) return undefined;
--			const box = getScrollViewBox(this.currentLayout, selection.start.scrollView);
--			if (!box?.scrollContentLines) return undefined;
--			sourceLines = box.scrollContentLines;
--		}
-+		const sourceLines = this.getSelectionSourceLines(selection.start);
-+		if (!sourceLines) return undefined;
- 		if (this.selectionGranularity === "character") {
- 			const table = getTableSelection(sourceLines, selection.start, selection.end);
- 			if (table) return copyTableSelection(sourceLines, table) || undefined;
-@@ -1801,6 +1809,12 @@
+ 		// Resolve fake cursors before highlighting and compositing, which only track SGR codes. A row that is a row of the frame
+ 		// before (most of the screen, while a reply streams in) is resolved as that one was, and is that same string.
+@@ -2212,8 +2249,14 @@
  		screen = this.compositeScrollToLastPromptIndicator(screen, nextLayout, width);
  		screen = this.compositeOverlays(screen, width, height);
  		if (screen.length > height) screen = screen.slice(screen.length - height);
@@ -758,6 +787,8 @@
 +		// replacement glyphs when they parse APC payloads containing Unicode.
 +		screen = screen.map((line) => line.replace(/\x1b_pi:[^\x1b]*\x1b\\/g, ""));
  
+ 		const cursorPos = this.extractCursorPosition(screen, height);
+ 		// A row that is what a row of the frame before was (most of the screen, while a reply streams in) is finished as
 --- a/packages/tui/test/tui-alt-screen.test.ts
 +++ b/packages/tui/test/tui-alt-screen.test.ts
 @@ -9,6 +9,7 @@

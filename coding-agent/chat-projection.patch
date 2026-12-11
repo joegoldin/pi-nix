@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -344,6 +344,7 @@
+@@ -381,6 +381,7 @@
  	setWorkingIndicator: () => {},
  	setHiddenThinkingLabel: () => {},
  	setWidget: () => {},
@@ -8,7 +8,7 @@
  	setSidebar: () => false,
  	scrollToSessionEntry: () => false,
  	setFooter: () => {},
-@@ -705,6 +706,11 @@
+@@ -961,6 +962,11 @@
  				const normalizedKey = key.toLowerCase() as KeyId;
  
  				const builtInKeybinding = builtinKeybindings[normalizedKey];
@@ -22,7 +22,7 @@
  						`Extension shortcut '${key}' from ${shortcut.extensionPath} conflicts with built-in shortcut. Skipping.`,
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -227,6 +227,9 @@
+@@ -239,6 +239,9 @@
  	setSidebar(key: string, factory: ((tui: TUI, theme: Theme) => Component & { dispose?(): void }) | undefined,
  		options?: { width?: number; onVisibilityChange?: (visible: boolean) => void }): boolean;
  
@@ -32,7 +32,7 @@
  	/** Scroll to a rendered entry on the current branch, without changing editor focus. */
  	scrollToSessionEntry(entryId: string): boolean;
  
-@@ -1760,6 +1763,8 @@
+@@ -1811,6 +1814,8 @@
  	registerShortcut(
  		shortcut: KeyId,
  		options: {
@@ -41,7 +41,7 @@
  			description?: string;
  			handler: (ctx: ExtensionContext) => Promise<void> | void;
  		},
-@@ -2172,6 +2177,7 @@
+@@ -2181,6 +2186,7 @@
  }
  
  export interface ExtensionShortcut {
@@ -51,7 +51,7 @@
  	handler: (ctx: ExtensionContext) => Promise<void> | void;
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1076,7 +1076,7 @@
+@@ -1270,7 +1270,7 @@
  		}
  		this.renderer = nextUi;
  		const sidebar = this.extensionSidebar;
@@ -60,7 +60,7 @@
  			sidebar?.options?.width, sidebar?.options?.onVisibilityChange);
  		this.options.tuiMode = mode;
  		this.mountInteractiveTui(nextUi, components);
-@@ -2656,16 +2656,35 @@
+@@ -3015,9 +3015,28 @@
  		const component = factory?.(this.ui, theme);
  		this.extensionSidebar?.component.dispose?.();
  		this.extensionSidebar = component ? { key, component, options } : undefined;
@@ -90,15 +90,16 @@
  	}
  
  	private scrollToSessionEntry(id: string): boolean {
- 		if (!(this.renderer instanceof TuiAltScreen)) return false;
+@@ -3025,7 +3044,7 @@
  		const entry = this.sessionManager.getBranch().find(entry => entry.id === id);
  		if (!entry || entry.type !== "message") return false;
+ 		this.chatContainer.completeNow();
 -		const component = entry.message.role === "toolResult"
 +		const component = this.chatProjection ? this.chatProjection.entryTarget?.(id) : entry.message.role === "toolResult"
  			? this.historyTools.get(entry.message.toolCallId) : this.messageComponents.get(entry.message);
  		if (!component || !this.renderer.scrollToComponent(component)) return false;
  		this.renderer.highlightComponent(component, 1400, text => theme.bg("searchMatchBg", text));
-@@ -2740,6 +2759,7 @@
+@@ -3100,6 +3119,7 @@
  	}
  
  	private resetExtensionUI(): void {
@@ -106,7 +107,7 @@
  		if (this.extensionDialogs.length > 0) {
  			for (const dialog of this.extensionDialogs) {
  				dialog.component.dispose?.();
-@@ -2780,6 +2800,13 @@
+@@ -3140,6 +3160,13 @@
  	 */
  	private renderWidgets(): void {
  		if (!this.widgetContainerAbove || !this.widgetContainerBelow) return;
@@ -120,7 +121,7 @@
  		this.renderWidgetContainer(this.widgetContainerAbove, this.extensionWidgetsAbove, true, true);
  		this.renderWidgetContainer(this.widgetContainerBelow, this.extensionWidgetsBelow, false, false);
  		this.ui.requestRender();
-@@ -2971,6 +2998,7 @@
+@@ -3406,6 +3433,7 @@
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
  			setSidebar: (key, factory, options) => this.setExtensionSidebar(key, factory, options),
@@ -130,7 +131,7 @@
  			setHeader: (factory) => this.setExtensionHeader(factory),
 --- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
 +++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-@@ -221,6 +221,7 @@
+@@ -263,6 +263,7 @@
  			// Custom footer not supported in RPC mode - requires TUI access
  		},
  

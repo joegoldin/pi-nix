@@ -1,4 +1,3 @@
-diff --git a/packages/coding-agent/src/modes/interactive/components/bash-execution.ts b/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
 --- a/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/bash-execution.ts
 @@ -2,7 +2,7 @@
@@ -18,7 +17,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/bash-executi
  import { keyHint, keyText } from "./keybinding-hints.ts";
  import { truncateToVisualLines } from "./visual-truncate.ts";
  
-@@ -33,21 +32,21 @@
+@@ -45,21 +44,21 @@
  	/** `dim` marks `!!` commands, whose output is excluded from the model context. */
  	private readonly colorKey: "dim" | "bashMode";
  	private outputPad: number;
@@ -46,19 +45,20 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/bash-executi
 -		this.addChild(new DynamicBorder(borderColor));
 -
 -		// Content container (holds dynamic content between borders)
- 		this.contentContainer = new Container();
- 		this.addChild(this.contentContainer);
+ 		this.content = new Container();
+ 		this.addChild(this.content);
  
-@@ -58,12 +57,39 @@
+@@ -70,10 +69,37 @@
  			`Running... (${keyText("app.interrupt")} to cancel)`, // Plain text for loader
  		);
  
 -		// Bottom border
 -		this.addChild(new DynamicBorder(borderColor));
 -
- 		this.updateDisplay();
- 	}
- 
+-		this.updateDisplay();
++		this.updateDisplay();
++	}
++
 +	getSelectionLayout() {
 +		return this.selectionLayout;
 +	}
@@ -87,8 +87,15 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/bash-executi
 +		// Copy the native content at its original width, not the decoration around it.
 +		this.selectionLayout = { component: this.contentContainer, width: innerWidth, outerWidth: width, lines, left: inset, top: 1 + inset, bottom: inset };
 +		return lines;
-+	}
-+
+ 	}
+ 
  	/**
- 	 * Set whether the output is expanded (shows full output) or collapsed (preview only).
- 	 */
+@@ -113,7 +139,7 @@
+ 
+ 	override renderShared(width: number): string[] {
+ 		if (this.displayDirty) this.updateDisplay();
+-		return super.renderShared(width);
++		return this.render(width);
+ 	}
+ 
+ 	/**

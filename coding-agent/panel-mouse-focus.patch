@@ -1,8 +1,6 @@
-diff --git a/packages/tui/src/tui.ts b/packages/tui/src/tui.ts
-index cacd440..e0b9181 100644
 --- a/packages/tui/src/tui.ts
 +++ b/packages/tui/src/tui.ts
-@@ -293,6 +293,8 @@ export interface OverlayOptions {
+@@ -322,6 +322,8 @@
  	visible?: (termWidth: number, termHeight: number) => boolean;
  	/** If true, don't capture keyboard focus when shown */
  	nonCapturing?: boolean;
@@ -11,7 +9,7 @@ index cacd440..e0b9181 100644
  }
  
  /** Options for {@link OverlayHandle.unfocus}. */
-@@ -933,6 +935,16 @@ export abstract class TuiBase extends Container implements TUI {
+@@ -1894,6 +1896,16 @@
  					}
  				: { hit: true };
  		}

@@ -7,8 +7,8 @@
 +	visibleWidth,
  	type Component,
  	Container,
- 	Markdown,
-@@ -34,6 +37,7 @@
+ 	LiveLineArray,
+@@ -151,6 +153,7 @@
  	private markdownTheme: MarkdownTheme;
  	private hiddenThinkingLabel: string;
  	private outputPad: number;
@@ -16,29 +16,15 @@
  	private markdownTransformers: readonly MarkdownTransformer[];
  	private lastMessage?: AssistantMessage;
  	private hasToolCalls = false;
-@@ -95,6 +98,12 @@
+@@ -299,6 +302,36 @@
+ 		if (this.lastMessage) {
+ 			this.updateContent(this.lastMessage);
  		}
- 	}
- 
-+	setWorkResult(title: string): void {
-+		if (this.resultTitle === title) return;
-+		this.resultTitle = title;
-+		this.invalidate();
 +	}
 +
- 	setOutputPad(padding: number): void {
- 		this.outputPad = padding;
- 		// Markdown takes its padding at construction.
-@@ -145,7 +154,30 @@
- 				this.contentContainer.addChild(new Spacer(1));
- 				needsSpacer = false;
- 			}
--			this.contentContainer.addChild(child);
-+			if (!(child instanceof Markdown) || !this.resultTitle) {
-+				this.contentContainer.addChild(child);
-+				return;
-+			}
-+			const title = this.resultTitle;
++	private resultFrame(child: Markdown): Component {
++		if (!this.resultTitle) return child;
++		const title = this.resultTitle;
 +			let selection: {component: Component; width: number; outerWidth: number; lines: string[]; left: number; top: number; bottom: number} | undefined;
 +			const frame = {
 +				isResultFrame: true,
@@ -57,22 +43,43 @@
 +					return lines;
 +				},
 +			};
-+			this.contentContainer.addChild(frame);
- 		};
++			return frame;
++	}
++
++	setWorkResult(title: string): void {
++		if (this.resultTitle === title) return;
++		this.resultTitle = title;
++		this.invalidate();
+ 	}
  
- 		// Render content in order
-@@ -161,7 +189,7 @@
+ 	setOutputPad(padding: number): void {
+@@ -674,12 +707,12 @@
+ 			} else if (part.kind === "text") {
+ 				const text = part.text;
+ 				this.content.addChild(
+-					this.markdownFor(
++					this.resultFrame(this.markdownFor(
  						"text",
  						text,
+ 						previousBlocks,
  						() =>
 -							new Markdown(text, this.outputPad, 0, this.markdownTheme, undefined, {
 +							new Markdown(text, this.outputPad, 0, { ...this.markdownTheme, codePanel: s => theme.bg("toolPendingBg", s) }, undefined, {
  								transform: createMarkdownTransform(
  									"assistant",
  									() => this.isStreaming,
+@@ -689,7 +722,7 @@
+ 								),
+ 								complete: !this.isStreaming,
+ 							}),
+-					),
++					)),
+ 				);
+ 			} else if (part.kind === "thinking") {
+ 				const { runIndex, hidden, text: thinkingText } = part;
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -2673,7 +2673,10 @@
+@@ -3033,7 +3033,10 @@
  	}
  
  	private clearChat(): void {
@@ -81,10 +88,10 @@
 +			this.renderer.clearComponentHighlight();
 +			this.renderer.setResultTarget(undefined);
 +		}
- 		this.chatContainer.clear();
+ 		clearTranscriptForRebuild(this.renderer, this.chatContainer);
  		this.messageComponents = new WeakMap();
  		this.historyTools.clear();
-@@ -4242,6 +4245,18 @@
+@@ -4741,6 +4744,18 @@
  				break;
  			}
  			case "custom": {
@@ -102,10 +109,24 @@
 +				}
  				if (message.display) {
  					const renderer = this.session.extensionRunner.getMessageRenderer(message.customType);
- 					const component = new CustomMessageComponent(
+ 					addRow(() => {
 --- a/packages/tui/src/components/markdown.ts
 +++ b/packages/tui/src/components/markdown.ts
-@@ -281,6 +281,7 @@
+@@ -1,4 +1,5 @@
+ import type { Lexer, Marked, Token, Tokenizer, TokenizerExtension, Tokens } from "marked";
++import { markMarkdownBlock, markMarkdownCodeRow } from "../markdown-copy.ts";
+ import { tableCopyMarker } from "../table-copy.ts";
+ import { renderLatex } from "../latex.ts";
+ import { marked, markedCjkFriendly } from "../marked-module.ts";
+@@ -16,6 +17,7 @@
+ import {
+ 	type AnsiWrapCheckpoint,
+ 	applyBackgroundToLine,
++	createCopySource,
+ 	cjkPunctuationRegex,
+ 	flattenLines,
+ 	INTERNED_LINE_LENGTH,
+@@ -1386,6 +1388,7 @@
  	code: (text: string) => string;
  	codeBlock: (text: string) => string;
  	codeBlockBorder: (text: string) => string;
@@ -113,29 +134,46 @@
  	quote: (text: string) => string;
  	quoteBorder: (text: string) => string;
  	hr: (text: string) => string;
-@@ -663,7 +664,8 @@
- 
- 			case "code": {
- 				const indent = this.theme.codeBlockIndent ?? "  ";
--				lines.push(this.theme.codeBlockBorder(`\`\`\`${token.lang || ""}`));
-+				const start = lines.length;
-+				lines.push(this.theme.codeBlockBorder(this.theme.codePanel ? indent + (token.lang || "code") : `\`\`\`${token.lang || ""}`));
- 				if (this.theme.highlightCode) {
- 					const key = `${token.lang ?? ""}\0${token.text}`;
- 					let highlighted = this.blockHighlightedCode?.get(key);
-@@ -681,7 +683,11 @@
- 						lines.push(`${indent}${this.theme.codeBlock(codeLine)}`);
- 					}
- 				}
--				lines.push(this.theme.codeBlockBorder("```"));
-+				if (this.theme.codePanel) {
-+					const paint = this.theme.codePanel;
-+					const panel = lines.splice(start);
-+					for (const line of panel) for (const part of wrapTextWithAnsi(line, Math.max(1,width))) lines.push(applyBackgroundToLine(part,width,paint));
-+				} else lines.push(this.theme.codeBlockBorder("```"));
- 				if (nextTokenType && nextTokenType !== "space") {
- 					lines.push(""); // Add spacing after code blocks (unless space token follows)
- 				}
+@@ -1646,7 +1649,7 @@
+ 		const leftMargin = " ".repeat(this.paddingX);
+ 		const rightMargin = " ".repeat(this.paddingX);
+ 		const bgFn = this.defaultTextStyle?.bgColor;
+-		const lines: string[] = [];
++		let lines: string[] = [];
+ 		const add = (line: string) => {
+ 			if (isImageLine(line)) {
+ 				lines.push(line);
+@@ -1726,6 +1729,7 @@
+ 		}
+ 		this.blockHighlightedCode = undefined;
+ 		this.knownHighlightedCode = undefined;
++		if (settings.copyTracking && token.type !== "space" && token.type !== "table") lines = markMarkdownBlock(lines, token.raw);
+ 		flattenLines(lines, flatFrom);
+ 		if (markdownCaching) {
+ 			renderedBlocks.set(token, {
+@@ -2128,11 +2132,20 @@
+ 		const code: string[] = this.theme.highlightCode
+ 			? this.highlightCode(this.theme.highlightCode, token.text, token.lang)
+ 			: token.text.split("\n").map((codeLine: string) => this.theme.codeBlock(codeLine));
+-		const shade = this.theme.codeBlockBg;
++		const shade = this.theme.codePanel ?? this.theme.codeBlockBg;
+ 		const before: string[] = [];
+ 		const after: string[] = [];
+ 		let draw: (codeLine: string) => string[];
+-		if (shade) {
++		if (this.theme.codePanel) {
++			const paint = this.theme.codePanel;
++			const source = createCopySource();
++			const ticks = source === undefined ? [] : token.text.match(/`+/g) ?? [];
++			const fence = "`".repeat(ticks.reduce((max, run) => Math.max(max, run.length + 1), 3));
++			const drawPanelLine = (line: string, header: boolean) => wrapTextWithAnsi(line, Math.max(1, width), true).map((part, row) =>
++				markMarkdownCodeRow(applyBackgroundToLine(part, width, paint), source, header, token.lang ?? "", fence, row === 0 ? visibleWidth(indent) : 0));
++			before.push(...drawPanelLine(this.theme.codeBlockBorder(indent + (token.lang || "code")), true));
++			draw = line => drawPanelLine(indent + line, false);
++		} else if (shade) {
+ 			// Each line is shaded to the full width, so the block is one rectangle (and keeps its shape while a reply
+ 			// streams in). Wrapped here, not by renderBlock(), so continuation lines keep the block's indent.
+ 			const fill = (line: string) => line + " ".repeat(Math.max(0, width - visibleWidth(line)));
 --- a/packages/coding-agent/src/modes/interactive/tui-renderer.ts
 +++ b/packages/coding-agent/src/modes/interactive/tui-renderer.ts
 @@ -27,7 +27,8 @@
@@ -150,7 +188,15 @@
  				const label = ` ↓${count} Jump to latest message${shortcut ? ` · ${shortcut}` : ""} `;
 --- a/packages/tui/src/tui-alt-screen.ts
 +++ b/packages/tui/src/tui-alt-screen.ts
-@@ -188,7 +188,7 @@
+@@ -49,6 +49,7 @@
+ 	VIEWPORT_TUI,
+ 	type ViewportTUI,
+ } from "./tui.ts";
++import { getMarkdownBlock, getMarkdownCodeRow } from "./markdown-copy.ts";
+ import { copyTableSelection, getTableSelection } from "./table-copy.ts";
+ import {
+ 	getCopySpan,
+@@ -219,7 +220,7 @@
  	 * Render a clickable jump-to-end label. It is centered on the last row of a follow-end
  	 * primary scroll view while that view is scrolled away from its end. Receives the number of user turns below the viewport.
  	 */
@@ -159,7 +205,7 @@
  	scrollToLastPromptIndicator?: (direction: -1 | 1) => string;
  	/** Open an OSC 8 hyperlink activated with a primary-button click. */
  	openUrl?: (url: string) => void;
-@@ -242,7 +243,7 @@
+@@ -279,7 +280,7 @@
  	private selectionPressActive = false;
  	private scrollbarDrag?: ScrollbarDrag;
  	private scrollbarHover?: ScrollView;
@@ -168,7 +214,7 @@
  	private scrollToLastPromptIndicatorRect?: ScrollToEndIndicatorRect & { targetRow: number };
  	private activeSearch?: ActiveSearch;
  	private pressedUrl?: string;
-@@ -264,7 +265,14 @@
+@@ -301,7 +302,14 @@
  	private readonly searchMatchStyle: (text: string) => string;
  	private readonly searchCurrentMatchStyle: (text: string) => string;
  	private readonly searchNavigationButtonStyle: (text: string, hovered: boolean) => string;
@@ -184,7 +230,19 @@
  	private readonly scrollToLastPromptIndicator?: (direction: -1 | 1) => string;
  	private readonly openUrl?: (url: string) => void;
  	private readonly onRightClickPaste?: () => void;
-@@ -1163,7 +1174,11 @@
+@@ -948,7 +956,10 @@
+ 			this.lastClick = undefined;
+ 			return { consume: true };
+ 		}
+-		if (data === FOCUS_IN) return { consume: true };
++		if (data === FOCUS_IN) {
++			this.onTerminalFocus?.();
++			return { consume: true };
++		}
+ 		if (
+ 			!this.beforeViewportScroll &&
+ 			this.beforeDocumentRead &&
+@@ -1366,7 +1377,11 @@
  		const rect = this.scrollToEndIndicatorRect;
  		if (!rect || event.release || (event.button & 32) !== 0 || (event.button & 3) !== 0) return false;
  		if (event.y !== rect.row || event.x < rect.column || event.x >= rect.column + rect.width) return false;
@@ -197,194 +255,7 @@
  		return true;
  	}
  
-@@ -1787,23 +1841,47 @@
- 		return /^\x1b\[<\d+;\d+;\d+[Mm]$/.test(data) || (data.length === 6 && data.startsWith("\x1b[M"));
- 	}
- 
-+	/** Only descend through concatenated layouts and marked replies, whose OSC zones preserve row positions. */
-+	private resultFrameAt(component: Component | undefined, row: number, width: number) {
-+		let start = 0, inResult = false;
-+		while (component instanceof Container) {
-+			if (this.resultTargets.has(component)) inResult = true;
-+			else if (component.render !== Container.prototype.render) return undefined;
-+			const child = component.getRenderedChildAt(row - start, width);
-+			if (!child) return undefined;
-+			start += child.start;
-+			component = child.component;
-+			if (inResult && "isResultFrame" in component && component.isResultFrame === true) {
-+				return { start, height: child.height };
-+			}
-+		}
-+		return undefined;
-+	}
-+
- 	private compositeScrollToEndIndicator(screen: string[], layout: LayoutFrame, width: number): string[] {
- 		this.scrollToEndIndicatorRect = undefined;
- 		const scrollView = layout.primaryScrollView ?? this.implicitScrollView;
--		if (!this.scrollToEndIndicator || !scrollView.followEnd || scrollView.isFollowingEnd) return screen;
-+		if (!this.scrollToEndIndicator || !scrollView.followEnd) return screen;
- 		const box = getScrollViewBox(layout, scrollView);
- 		const clip = box?.clip;
- 		if (!box || !clip || clip.width <= 0 || clip.height <= 0) return screen;
- 		const row = clip.y + clip.height - 1;
- 		if (row >= screen.length || isImageLine(screen[row] ?? "")) return screen;
- 		const scrollbarColumn = box ? getScrollbarGeometry(box)?.column : undefined;
--		const firstUnseenRow = scrollView.scrollTop + row - box.rect.y + 1;
- 		const lines = box.scrollContentLines ?? [];
-+		const top = scrollView.scrollTop + clip.y - box.rect.y;
-+		const atEnd = scrollView.scrollTop >= Math.max(0, lines.length - scrollView.viewportHeight);
-+		const frame = this.resultFrameAt(box.children[0]?.component, top, scrollView.getContentWidth(box.rect.width));
-+		const resultRow = frame && frame.start < top && frame.height > clip.height &&
-+			(!atEnd || !lines.slice(frame.start + frame.height).some(line => stripTerminalSequences(line).trim()))
-+			? frame.start : undefined;
-+		if (atEnd && resultRow === undefined) return screen;
-+		const firstUnseenRow = top + clip.height;
- 		let unseenTurns = 0;
- 		for (let i = firstUnseenRow; i < lines.length; i++) {
- 			if (OSC133_USER_START.test(lines[i]!)) unseenTurns++;
- 		}
--		const label = truncateToWidth(this.scrollToEndIndicator(unseenTurns), clip.width, "");
-+		const label = truncateToWidth(this.scrollToEndIndicator(unseenTurns, resultRow !== undefined), clip.width, "");
- 		const labelWidth = visibleWidth(label);
- 		const column = clip.x + Math.floor((clip.width - labelWidth) / 2);
- 		const rightEdge = scrollbarColumn ?? clip.x + clip.width;
-@@ -1813,7 +1891,7 @@
- 		if (textWidth === 0) return screen;
- 		const result = [...screen];
- 		result[row] = compositeTuiLine(result[row] ?? "", text, column, textWidth, width);
--		this.scrollToEndIndicatorRect = { row, column, width: textWidth };
-+		this.scrollToEndIndicatorRect = { row, column, width: textWidth, resultRow };
- 		return result;
- 	}
- 
---- a/packages/agent/src/agent-loop.ts
-+++ b/packages/agent/src/agent-loop.ts
-@@ -598,6 +598,7 @@
- 	emit: AgentEventSink,
- ): Promise<ExecutedToolCallBatch> {
- 	const finalizedCalls: FinalizedToolCallEntry[] = [];
-+	const bashBatch = toolCalls.length > 1 && toolCalls.every(call => call.name === "bash");
- 
- 	for (const toolCall of toolCalls) {
- 		await emit({
-@@ -619,6 +620,16 @@
- 			continue;
- 		}
- 
-+		const index = finalizedCalls.length;
- 		finalizedCalls.push(async () => {
-+			// Announce actual dispatch after preparation, and keep the guide through streaming and replay.
-+			const piBashBatch = bashBatch && finalizedCalls.every(entry => typeof entry === "function")
-+				? {index, count:toolCalls.length}
-+				: undefined;
-+			const withBatch = (result: AgentToolResult<any>): AgentToolResult<any> => piBashBatch
-+				? {...result, details: {...result.details, piBashBatch}}
-+				: result;
-+			const update = emitToolExecutionUpdate(toolCall, emit);
-+			if (piBashBatch && !signal?.aborted) await update(withBatch({content: [], details: {}}));
- 			if (signal?.aborted) {
- 				const finalized = {
-@@ -632 +643,2 @@
--			const executed = await executePreparedToolCall(preparation, signal, emitToolExecutionUpdate(toolCall, emit));
-+			const executed = await executePreparedToolCall(preparation, signal,
-+				piBashBatch ? partial => update(withBatch(partial)) : update);
-@@ -638,6 +650,7 @@
- 				config,
- 				signal,
- 			);
-+			if (piBashBatch) finalized.result = withBatch(finalized.result);
- 			await emitToolExecutionEnd(finalized, emit);
- 			return finalized;
- 		});
-@@ -753,6 +766,7 @@
- 			}
- 			if (beforeResult?.block) {
- 				const result = createErrorToolResult(beforeResult.reason || "Tool execution was blocked");
-+				result.details = { piBlockedBeforeExecution: true };
- 				if (beforeResult.terminate === true) {
- 					result.terminate = true;
- 				}
---- a/packages/coding-agent/src/modes/interactive/components/tool-execution.ts
-+++ b/packages/coding-agent/src/modes/interactive/components/tool-execution.ts
-@@ -248,7 +248,8 @@
- 
- 			const lines: string[] = [];
- 			if (contentLines.length > 0) {
--				lines.push("");
-+				const rail = (this.callRendererComponent as (Component & {spacerGuide?: string}) | undefined)?.spacerGuide;
-+				lines.push(rail ? " ".repeat(this.outputPad) + rail : "");
- 				// Append in a loop: spreading hundreds of thousands of wrapped lines exceeds V8's argument limit.
- 				for (const line of contentLines) lines.push(line);
- 			}
-@@ -332,3 +333,7 @@
- 						);
- 						this.resultRendererComponent = component;
-+						// A framed receipt paints its own cells; don't paint the surrounding call and padding.
-+						if (renderContainer instanceof Box && "ownsResultBackground" in component && component.ownsResultBackground === true) {
-+							renderContainer.setBgFn(undefined);
-+						}
- 						renderContainer.addChild(this.createResultRegion(component));
---- a/packages/tui/src/components/markdown.ts
-+++ b/packages/tui/src/components/markdown.ts
-@@ -1,11 +1,13 @@
- import { Marked, type Token, Tokenizer, type TokenizerExtension, type Tokens, type TokensList } from "marked";
- import markedCjkFriendly from "marked-cjk-friendly";
- import { renderLatex } from "../latex.ts";
-+import { markMarkdownBlock, markMarkdownCodeRow } from "../markdown-copy.ts";
- import { tableCopyMarker } from "../table-copy.ts";
- import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.ts";
- import type { Component } from "../tui.ts";
- import {
- 	applyBackgroundToLine,
-+	createCopySource,
- 	cjkPunctuationRegex,
- 	flattenLines,
- 	isCopyTrackingEnabled,
-@@ -442,9 +444,10 @@
- 				this.renderBlock(block, token, nextTokenType, width, contentWidth);
- 			}
- 			if (reuseBlocks) blocks.set(token.raw, block);
--			for (const line of block.lines) {
--				contentLines.push(line);
--			}
-+			const lines = isCopyTrackingEnabled() && token.type !== "space" && token.type !== "table"
-+				? markMarkdownBlock(block.lines, token.raw)
-+				: block.lines;
-+			contentLines.push(...lines);
- 		}
- 
- 		// Add top/bottom padding (empty lines)
-@@ -686,7 +689,18 @@
- 				if (this.theme.codePanel) {
- 					const paint = this.theme.codePanel;
- 					const panel = lines.splice(start);
--					for (const line of panel) for (const part of wrapTextWithAnsi(line, Math.max(1,width))) lines.push(applyBackgroundToLine(part,width,paint));
-+					const source = createCopySource();
-+					const ticks = source === undefined ? [] : (token as Tokens.Code).text.match(/`+/g) ?? [];
-+					const longestTickRun = ticks.reduce((max, run) => Math.max(max, run.length), 0);
-+					const fence = "`".repeat(Math.max(3, longestTickRun + 1));
-+					for (const [index, line] of panel.entries()) {
-+						const parts = wrapTextWithAnsi(line, Math.max(1, width), true);
-+						for (const [row, part] of parts.entries()) {
-+							const painted = applyBackgroundToLine(part, width, paint);
-+							const gutter = row === 0 ? visibleWidth(indent) : 0;
-+							lines.push(markMarkdownCodeRow(painted, source, index === 0, token.lang ?? "", fence, gutter));
-+						}
-+					}
- 				} else lines.push(this.theme.codeBlockBorder("```"));
- 				if (nextTokenType && nextTokenType !== "space") {
- 					lines.push(""); // Add spacing after code blocks (unless space token follows)
---- a/packages/tui/src/tui-alt-screen.ts
-+++ b/packages/tui/src/tui-alt-screen.ts
-@@ -48,6 +48,7 @@
- 	VIEWPORT_TUI,
- 	type ViewportTUI,
- } from "./tui.ts";
-+import { getMarkdownBlock, getMarkdownCodeRow } from "./markdown-copy.ts";
- import { copyTableSelection, getTableSelection } from "./table-copy.ts";
- import {
- 	getCopySpan,
-@@ -1586,11 +1587,48 @@
+@@ -1808,11 +1823,48 @@
  		let text = "";
  		let copiedRow = false;
  		let previous: ReturnType<typeof getCopySpan>;
@@ -434,7 +305,7 @@
  			const fragment = stripTerminalSequences(
  				sliceByColumn(line, columns.start, Math.max(0, columns.end - columns.start), true),
  			);
-@@ -1602,6 +1640,7 @@
+@@ -1824,6 +1876,7 @@
  			previous = span;
  			copiedRow = true;
  		}
@@ -442,6 +313,146 @@
  		return text.length === 0 ? undefined : text;
  	}
  
+@@ -2018,6 +2071,23 @@
+ 		return /^\x1b\[<\d+;\d+;\d+[Mm]$/.test(data) || (data.length === 6 && data.startsWith("\x1b[M"));
+ 	}
+ 
++	/** Only descend through concatenated layouts and marked replies, whose OSC zones preserve row positions. */
++	private resultFrameAt(component: Component | undefined, row: number, width: number) {
++		let start = 0, inResult = false;
++		while (component instanceof Container) {
++			if (this.resultTargets.has(component)) inResult = true;
++			else if (component.render !== Container.prototype.render) return undefined;
++			const child = component.getRenderedChildAt(row - start, width);
++			if (!child) return undefined;
++			start += child.start;
++			component = child.component;
++			if (inResult && "isResultFrame" in component && component.isResultFrame === true) {
++				return { start, height: child.height };
++			}
++		}
++		return undefined;
++	}
++
+ 	/** Whether `data` may act on the viewport: any mouse event, or a viewport key (VIEWPORT_KEYS). */
+ 	private isViewportInput(data: string): boolean {
+ 		if (this.isMouseSequence(data)) return true;
+@@ -2028,20 +2098,27 @@
+ 	private compositeScrollToEndIndicator(screen: string[], layout: LayoutFrame, width: number): string[] {
+ 		this.scrollToEndIndicatorRect = undefined;
+ 		const scrollView = layout.primaryScrollView ?? this.implicitScrollView;
+-		if (!this.scrollToEndIndicator || !scrollView.followEnd || scrollView.isFollowingEnd) return screen;
++		if (!this.scrollToEndIndicator || !scrollView.followEnd) return screen;
+ 		const box = getScrollViewBox(layout, scrollView);
+ 		const clip = box?.clip;
+ 		if (!box || !clip || clip.width <= 0 || clip.height <= 0) return screen;
+ 		const row = clip.y + clip.height - 1;
+ 		if (row >= screen.length || isImageLine(screen[row] ?? "")) return screen;
+ 		const scrollbarColumn = box ? getScrollbarGeometry(box)?.column : undefined;
+-		const firstUnseenRow = scrollView.scrollTop + row - box.rect.y + 1;
+ 		const lines = box.scrollContentLines ?? [];
++		const top = scrollView.scrollTop + clip.y - box.rect.y;
++		const atEnd = scrollView.scrollTop >= Math.max(0, lines.length - scrollView.viewportHeight);
++		const frame = this.resultFrameAt(box.children[0]?.component, top, scrollView.getContentWidth(box.rect.width));
++		const resultRow = frame && frame.start < top && frame.height > clip.height &&
++			(!atEnd || !lines.slice(frame.start + frame.height).some(line => stripTerminalSequences(line).trim()))
++			? frame.start : undefined;
++		if (atEnd && resultRow === undefined) return screen;
++		const firstUnseenRow = top + clip.height;
+ 		let unseenTurns = 0;
+ 		for (let i = firstUnseenRow; i < lines.length; i++) {
+ 			if (OSC133_USER_START.test(lines[i]!)) unseenTurns++;
+ 		}
+-		const label = truncateToWidth(this.scrollToEndIndicator(unseenTurns), clip.width, "");
++		const label = truncateToWidth(this.scrollToEndIndicator(unseenTurns, resultRow !== undefined), clip.width, "");
+ 		const labelWidth = visibleWidth(label);
+ 		const column = clip.x + Math.floor((clip.width - labelWidth) / 2);
+ 		const rightEdge = scrollbarColumn ?? clip.x + clip.width;
+@@ -2051,7 +2128,7 @@
+ 		if (textWidth === 0) return screen;
+ 		const result = [...screen];
+ 		result[row] = compositeTuiLine(result[row] ?? "", text, column, textWidth, width);
+-		this.scrollToEndIndicatorRect = { row, column, width: textWidth };
++		this.scrollToEndIndicatorRect = { row, column, width: textWidth, resultRow };
+ 		return result;
+ 	}
+ 
+--- a/packages/agent/src/agent-loop.ts
++++ b/packages/agent/src/agent-loop.ts
+@@ -777,6 +777,7 @@
+ 	earlyToolCalls: EarlyToolCalls | undefined,
+ ): Promise<ExecutedToolCallBatch> {
+ 	const finalizedCalls: FinalizedToolCallEntry[] = [];
++	const bashBatch = toolCalls.length > 1 && toolCalls.every(call => call.name === "bash");
+ 
+ 	for (const toolCall of toolCalls) {
+ 		await emit({
+@@ -799,7 +800,17 @@
+ 			continue;
+ 		}
+ 
++		const index = finalizedCalls.length;
+ 		finalizedCalls.push(async () => {
++			// Announce actual dispatch after preparation, and keep the guide through streaming and replay.
++			const piBashBatch = bashBatch && finalizedCalls.every(entry => typeof entry === "function")
++				? {index, count:toolCalls.length}
++				: undefined;
++			const withBatch = (result: AgentToolResult<any>): AgentToolResult<any> => piBashBatch
++				? {...result, details: {...result.details, piBashBatch}}
++				: result;
++			const update = emitToolExecutionUpdate(toolCall, emit);
++			if (piBashBatch && !signal?.aborted) await update(withBatch({content: [], details: {}}));
+ 			if (signal?.aborted) {
+ 				const finalized = {
+ 					toolCall,
+@@ -809,7 +820,7 @@
+ 				await emitToolExecutionEnd(finalized, emit);
+ 				return finalized;
+ 			}
+-			const onUpdate = emitToolExecutionUpdate(toolCall, emit);
++			const onUpdate: typeof update = piBashBatch ? partial => update(withBatch(partial)) : update;
+ 			const early = earlyToolCalls?.take(preparation, onUpdate);
+ 			const executed = early ? await early : await executePreparedToolCall(preparation, signal, onUpdate);
+ 			const finalized = await finalizeExecutedToolCall(
+@@ -820,6 +831,7 @@
+ 				config,
+ 				signal,
+ 			);
++			if (piBashBatch) finalized.result = withBatch(finalized.result);
+ 			await emitToolExecutionEnd(finalized, emit);
+ 			return finalized;
+ 		});
+@@ -935,6 +947,7 @@
+ 			}
+ 			if (beforeResult?.block) {
+ 				const result = createErrorToolResult(beforeResult.reason || "Tool execution was blocked");
++				result.details = { piBlockedBeforeExecution: true };
+ 				if (beforeResult.terminate === true) {
+ 					result.terminate = true;
+ 				}
+--- a/packages/coding-agent/src/modes/interactive/components/tool-execution.ts
++++ b/packages/coding-agent/src/modes/interactive/components/tool-execution.ts
+@@ -618,7 +618,8 @@
+ 			this.selfRenderHeight = contentLines.length;
+ 			const lines: string[] = [];
+ 			if (contentLines.length > 0) {
+-				lines.push("");
++				const rail = (this.callRendererComponent as (Component & {spacerGuide?: string}) | undefined)?.spacerGuide;
++				lines.push(rail ? " ".repeat(this.outputPad) + rail : "");
+ 				// Append in a loop: spreading hundreds of thousands of wrapped lines exceeds V8's argument limit.
+ 				for (const line of contentLines) lines.push(line);
+ 			}
+@@ -706,6 +707,10 @@
+ 							this.getRenderContext(this.resultComponent),
+ 						);
+ 						this.resultComponent = component;
++						// A framed receipt paints its own cells; don't paint the surrounding call and padding.
++						if (renderContainer instanceof Box && "ownsResultBackground" in component && component.ownsResultBackground === true) {
++							renderContainer.setBgFn(undefined);
++						}
+ 						renderContainer.addChild(this.createResultRegion(component));
+ 						hasContent = true;
+ 					} catch {
 --- /dev/null
 +++ b/packages/tui/src/markdown-copy.ts
 @@ -0,0 +1,37 @@
@@ -484,7 +495,7 @@
 +}
 --- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
 +++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
-@@ -273,6 +273,31 @@
+@@ -281,6 +281,31 @@
  			this.resolvedColors = { terminal, colors: Object.freeze(colors as Record<ThemeToken, Color>) };
  		}
  		return this.resolvedColors.colors;
@@ -539,7 +550,27 @@
  }
 --- a/packages/tui/src/tui.ts
 +++ b/packages/tui/src/tui.ts
-@@ -551,6 +551,7 @@
+@@ -967,6 +967,19 @@
+ 			}
+ 		}
+ 		this.reportChange();
++	}
++
++	/** Hit-test the concatenated child output from the current render, without rendering again. */
++	getRenderedChildAt(row: number, width: number): { component: Component; start: number; height: number } | undefined {
++		const layout = this.childLines;
++		if (!layout || layout.width !== width || row < 0) return undefined;
++		let start = 0;
++		for (let index = 0; index < layout.parts.length; index++) {
++			const height = layout.parts[index]!.length;
++			if (row < start + height) return { component: layout.children[index]!, start, height };
++			start += height;
++		}
++		return undefined;
+ 	}
+ 
+ 	addChild(component: Component): void {
+@@ -1367,6 +1380,7 @@
  	children: Component[];
  	terminal: Terminal;
  	onDebug?: () => void;
@@ -547,7 +578,7 @@
  	readonly fullRedraws: number;
  	addChild(component: Component): void;
  	removeChild(component: Component): void;
-@@ -602,6 +603,7 @@
+@@ -1428,6 +1442,7 @@
  
  	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
  	public onDebug?: () => void;
@@ -555,23 +586,9 @@
  	private suspendSignalHandler: (() => void) | undefined;
  	private readonly suspendSignalListener = (): void => this.suspendSignalHandler?.();
  	// From start() until stop(). Unlike `stopped`, false before the first start().
---- a/packages/tui/src/tui-alt-screen.ts
-+++ b/packages/tui/src/tui-alt-screen.ts
-@@ -758,7 +758,10 @@
- 			this.lastClick = undefined;
- 			return { consume: true };
- 		}
--		if (data === FOCUS_IN) return { consume: true };
-+		if (data === FOCUS_IN) {
-+			this.onTerminalFocus?.();
-+			return { consume: true };
-+		}
- 
- 		const wheelEvent = this.parseWheelEvent(data);
- 		if (wheelEvent) {
 --- a/packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
 +++ b/packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
-@@ -160,6 +160,7 @@
+@@ -216,6 +216,7 @@
  		this.setAutoSync(false);
  		this.terminalColorSchemeUnsubscribe?.();
  		this.terminalColorSchemeUnsubscribe = undefined;
@@ -579,7 +596,7 @@
  	}
  
  	getTerminalTheme(): TerminalTheme {
-@@ -229,6 +230,15 @@
+@@ -285,6 +286,15 @@
  	}
  
  	private bindTerminalColorSchemeListener(): void {
@@ -595,25 +612,3 @@
  		this.terminalColorSchemeUnsubscribe = this.ui.onTerminalColorSchemeChange((terminalTheme) =>
  			this.applyTerminalColorSchemeChange(terminalTheme),
  		);
---- a/packages/tui/src/tui.ts
-+++ b/packages/tui/src/tui.ts
-@@ -436,6 +436,19 @@
- export class Container implements Component {
- 	children: Component[] = [];
- 	private childLines?: ChildLines;
-+
-+	/** Hit-test the concatenated child output from the current render, without rendering again. */
-+	getRenderedChildAt(row: number, width: number): { component: Component; start: number; height: number } | undefined {
-+		const layout = this.childLines;
-+		if (!layout || layout.width !== width || row < 0) return undefined;
-+		let start = 0;
-+		for (let index = 0; index < layout.parts.length; index++) {
-+			const height = layout.parts[index]!.length;
-+			if (row < start + height) return { component: layout.children[index]!, start, height };
-+			start += height;
-+		}
-+		return undefined;
-+	}
- 
- 	addChild(component: Component): void {
- 		this.children.push(component);

@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/agent-session.ts
 +++ b/packages/coding-agent/src/core/agent-session.ts
-@@ -2312,14 +2312,25 @@
+@@ -2575,14 +2575,25 @@
  	 * Emits errors via extension runner if file read fails.
  	 */
  	private _expandSkillCommand(text: string): string {
@@ -36,7 +36,7 @@
  			const content = readFileSync(skill.filePath, "utf-8");
 --- a/packages/tui/src/components/editor.ts
 +++ b/packages/tui/src/components/editor.ts
-@@ -2321,7 +2321,7 @@
+@@ -2720,7 +2720,7 @@
  	private setAutocompleteTriggerCharacters(triggerCharacters: string[]): void {
  		const next = [...DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS];
  		for (const character of triggerCharacters) {
@@ -47,7 +47,7 @@
  			next.push(character);
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -1198,6 +1198,8 @@
+@@ -1245,6 +1245,8 @@
  
  /** Fired when user input is received, before agent processing */
  export interface InputEvent {
@@ -58,7 +58,7 @@
  	text: string;
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -1549,6 +1549,7 @@
+@@ -1903,6 +1903,7 @@
  				try {
  					const event: InputEvent = {
  						type: "input",
