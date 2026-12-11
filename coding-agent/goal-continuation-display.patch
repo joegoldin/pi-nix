@@ -1,16 +1,14 @@
-diff --git a/packages/coding-agent/src/modes/interactive/components/user-message.ts b/packages/coding-agent/src/modes/interactive/components/user-message.ts
-index 83164ef..d329e2a 100644
 --- a/packages/coding-agent/src/modes/interactive/components/user-message.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/user-message.ts
-@@ -1,6 +1,7 @@
- import { Container, Markdown, type MarkdownTheme, visibleWidth } from "@earendil-works/pi-tui";
+@@ -2,6 +2,7 @@
  import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
  import { getMarkdownTheme, theme } from "../theme/theme.ts";
+ import { mentionsAny } from "./assistant-message.ts";
 +import { keyText } from "./keybinding-hints.ts";
  import { createMarkdownTransform } from "./markdown-transform.ts";
  
  const OSC133_ZONE_START = "\x1b]133;A;pi=user\x07";
-@@ -12,6 +13,8 @@ const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
+@@ -13,6 +14,8 @@
   */
  export class UserMessageComponent extends Container {
  	private text: string;
@@ -19,7 +17,7 @@ index 83164ef..d329e2a 100644
  	private markdownTheme: MarkdownTheme;
  	private outputPad: number;
  	private markdownTransformers: readonly MarkdownTransformer[];
-@@ -31,6 +34,10 @@ export class UserMessageComponent extends Container {
+@@ -33,6 +36,10 @@
  	) {
  		super();
  		this.text = text;
@@ -30,8 +28,8 @@ index 83164ef..d329e2a 100644
  		this.markdownTheme = markdownTheme;
  		this.outputPad = outputPad;
  		this.markdownTransformers = markdownTransformers;
-@@ -40,6 +47,12 @@ export class UserMessageComponent extends Container {
- 		this.rebuild();
+@@ -47,6 +54,12 @@
+ 		return this.markdownTransformers.length > 0 || mentionsAny(this.text, languages);
  	}
  
 +	setExpanded(expanded: boolean): void {
@@ -43,7 +41,7 @@ index 83164ef..d329e2a 100644
  	setOutputPad(padding: number): void {
  		this.outputPad = padding;
  		this.rebuild();
-@@ -51,7 +64,9 @@ export class UserMessageComponent extends Container {
+@@ -58,7 +71,9 @@
  		// line, with identical output.
  		this.addChild(
  			new Markdown(

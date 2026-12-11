@@ -1,8 +1,6 @@
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index ca6d1ad..e13bd1a 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -2926,7 +2926,7 @@ export class InteractiveMode {
+@@ -3478,7 +3478,7 @@
  		const component = top?.component ?? this.editor;
  		this.editorContainer.clear();
  		this.editorContainer.addChild(component);
@@ -11,11 +9,9 @@ index ca6d1ad..e13bd1a 100644
  		this.programStatus.setBlocked("extension-dialog", top?.blocked);
  		this.ui.requestRender();
  	}
-diff --git a/packages/tui/src/tui.ts b/packages/tui/src/tui.ts
-index fe0f2c7..cacd440 100644
 --- a/packages/tui/src/tui.ts
 +++ b/packages/tui/src/tui.ts
-@@ -480,7 +480,7 @@ export interface TUI extends Component {
+@@ -1373,7 +1373,7 @@
  	setShowHardwareCursor(enabled: boolean): void;
  	getClearOnShrink(): boolean;
  	setClearOnShrink(enabled: boolean): void;
@@ -24,7 +20,7 @@ index fe0f2c7..cacd440 100644
  	showOverlay(component: Component, options?: OverlayOptions): OverlayHandle;
  	hideOverlay(): void;
  	hasOverlay(): boolean;
-@@ -624,7 +624,16 @@ export abstract class TuiBase extends Container implements TUI {
+@@ -1581,7 +1581,16 @@
  		return this.focusedComponent;
  	}
  

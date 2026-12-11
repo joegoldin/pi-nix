@@ -29,18 +29,19 @@ pkgs.writeShellApplication {
       tmpdir=$(mktemp -d)
       trap 'rm -rf "$tmpdir"' EXIT
 
-      rev=$(git ls-remote --tags --refs https://github.com/earendil-works/pi.git 'v*' \
+      bolt_tag=$(git ls-remote --tags --refs https://github.com/opensec-git/Pi-Bolt.git 'bolt-v*' \
         | awk -F/ '{print $3}' \
-        | grep -E '^v[0-9]+(\.[0-9]+)*$' \
+        | grep -E '^bolt-v[0-9]+(\.[0-9]+)*$' \
         | sort -V \
         | tail -n1)
-      [[ -n "$rev" ]]
+      [[ -n "$bolt_tag" ]]
 
       source=$(nix store prefetch-file --json --unpack \
-        "https://github.com/earendil-works/pi/archive/refs/tags/$rev.tar.gz")
+        "https://github.com/opensec-git/Pi-Bolt/archive/refs/tags/$bolt_tag.tar.gz")
       hash=$(jq -r .hash <<< "$source")
       src=$(jq -r .storePath <<< "$source")
 
+      rev="v$(jq -er .version "$src/packages/coding-agent/package.json")"
       cp -R "$src"/. "$tmpdir"
       chmod -R u+w "$tmpdir"
       npm-lockfile-fix "$tmpdir/package-lock.json"
@@ -104,10 +105,11 @@ pkgs.writeShellApplication {
       npm_deps_hash=$(prefetch-npm-deps "$tmpdir/package-lock.json" | tail -n1)
 
       jq \
+        --arg boltTag "$bolt_tag" \
         --arg rev "$rev" \
         --arg hash "$hash" \
         --arg npmDepsHash "$npm_deps_hash" \
-        '.rev = $rev | .hash = $hash | .projects["coding-agent"].npmDepsHash = $npmDepsHash' \
+        '.boltTag = $boltTag | .rev = $rev | .hash = $hash | .projects["coding-agent"].npmDepsHash = $npmDepsHash' \
         VERSION.json > "$tmpdir/VERSION.json"
 
       cp "$tmpdir/package-lock.json" package-lock.json

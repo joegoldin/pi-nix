@@ -1,7 +1,6 @@
-diff --git a/packages/tui/src/components/markdown.ts b/packages/tui/src/components/markdown.ts
 --- a/packages/tui/src/components/markdown.ts
 +++ b/packages/tui/src/components/markdown.ts
-@@ -271,6 +271,8 @@
+@@ -1378,6 +1378,8 @@
  	heading: (text: string) => string;
  	link: (text: string) => string;
  	linkUrl: (text: string) => string;
@@ -10,26 +9,40 @@ diff --git a/packages/tui/src/components/markdown.ts b/packages/tui/src/componen
  	code: (text: string) => string;
  	codeBlock: (text: string) => string;
  	codeBlockBorder: (text: string) => string;
-@@ -860,7 +862,7 @@
- 					if (getCapabilities().hyperlinks) {
- 						// OSC 8: render as a clickable hyperlink. The URL is not printed inline,
- 						// so we always show only the link text regardless of whether it matches href.
--						result += hyperlink(styledLink, token.href) + stylePrefix;
-+						result += hyperlink(styledLink, this.theme.resolveLink?.(token.href) ?? token.href) + stylePrefix;
- 					} else {
- 						// Fallback: print URL in parentheses when text differs from href.
- 						// Compare raw token.text (not styled) against href for the equality check.
+@@ -2580,7 +2582,7 @@
+ 					// the printed URL opens (in fullscreen mode, through TuiAltScreen's openUrl). Any other link is not: a click
+ 					// on a relative path or another scheme (an app's handler, a target `open` reads as an option) could run a
+ 					// program.
+-					const target = hyperlinks ? localFileLinkTarget(token.href) : undefined;
++					const target = hyperlinks ? localFileLinkTarget(this.theme.resolveLink?.(token.href) ?? token.href) : undefined;
+ 					result += (target === undefined ? shown : hyperlink(shown, target)) + stylePrefix;
+ 					break;
+ 				}
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1558,7 +1558,7 @@
+@@ -763,6 +763,7 @@
+ 	private hideThinkingBlock = false;
+ 	private outputPad = 1;
+ 	private markdownTheme?: MarkdownTheme;
++	private markdownThemeCwd?: string;
+ 	private readonly mermaidMarkdownTransformer: MarkdownTransformer = createMermaidMarkdownTransformer({
+ 		getMode: () => this.settingsManager.getMermaidRenderingMode(),
+ 		theme,
+@@ -1812,10 +1813,12 @@
+ 	}
  
  	private getMarkdownThemeWithSettings(): MarkdownTheme {
- 		return {
--			...getMarkdownTheme(),
-+			...getMarkdownTheme(this.sessionManager.getCwd()),
- 			codeBlockIndent: this.settingsManager.getCodeBlockIndent(),
- 		};
- 	}
++		const cwd = this.sessionManager.getCwd();
+ 		const indent = this.settingsManager.getCodeBlockIndent();
+-		if (!this.markdownTheme || this.markdownTheme.codeBlockIndent !== indent) {
++		if (!this.markdownTheme || this.markdownTheme.codeBlockIndent !== indent || this.markdownThemeCwd !== cwd) {
+ 			// Rows retain their indentation. Color callbacks and the shading getter follow the live theme.
+-			this.markdownTheme = getMarkdownTheme();
++			this.markdownThemeCwd = cwd;
++			this.markdownTheme = getMarkdownTheme(cwd);
+ 			this.markdownTheme.codeBlockIndent = indent;
+ 		}
+ 		return this.markdownTheme;
 --- a/packages/coding-agent/src/modes/interactive/theme/theme.ts
 +++ b/packages/coding-agent/src/modes/interactive/theme/theme.ts
 @@ -1,5 +1,7 @@
@@ -40,9 +53,9 @@ diff --git a/packages/tui/src/components/markdown.ts b/packages/tui/src/componen
  import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
  import {
  	backgroundAnsi,
-@@ -1063,8 +1065,32 @@
- 	return extToLang[ext];
- }
+@@ -1218,8 +1220,32 @@
+ 
+ const shadeCodeBlock = (text: string) => theme.bg("mdCodeBlockBg", text);
  
 -export function getMarkdownTheme(): MarkdownTheme {
 +export function getMarkdownTheme(directory = process.cwd()): MarkdownTheme {

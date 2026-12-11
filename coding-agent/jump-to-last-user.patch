@@ -1,8 +1,7 @@
-diff --git a/packages/coding-agent/src/modes/interactive/components/user-message.ts b/packages/coding-agent/src/modes/interactive/components/user-message.ts
 --- a/packages/coding-agent/src/modes/interactive/components/user-message.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/user-message.ts
-@@ -3,7 +3,7 @@
- import { getMarkdownTheme, theme } from "../theme/theme.ts";
+@@ -4,7 +4,7 @@
+ import { mentionsAny } from "./assistant-message.ts";
  import { createMarkdownTransform } from "./markdown-transform.ts";
  
 -const OSC133_ZONE_START = "\x1b]133;A\x07";
@@ -10,7 +9,6 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/user-message
  const OSC133_ZONE_END = "\x1b]133;B\x07";
  const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
  
-diff --git a/packages/coding-agent/src/modes/interactive/tui-renderer.ts b/packages/coding-agent/src/modes/interactive/tui-renderer.ts
 --- a/packages/coding-agent/src/modes/interactive/tui-renderer.ts
 +++ b/packages/coding-agent/src/modes/interactive/tui-renderer.ts
 @@ -27,9 +27,14 @@
@@ -30,10 +28,9 @@ diff --git a/packages/coding-agent/src/modes/interactive/tui-renderer.ts b/packa
  				return theme.bg("selectedBg", theme.fg("text", label));
  			},
  			openUrl: openBrowser,
-diff --git a/packages/tui/src/layout.ts b/packages/tui/src/layout.ts
 --- a/packages/tui/src/layout.ts
 +++ b/packages/tui/src/layout.ts
-@@ -11,7 +11,7 @@
+@@ -12,7 +12,7 @@
  	visibleWidth,
  } from "./utils.ts";
  
@@ -42,22 +39,21 @@ diff --git a/packages/tui/src/layout.ts b/packages/tui/src/layout.ts
  
  export interface LayoutRect {
  	x: number;
-diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-screen.ts
 --- a/packages/tui/src/tui-alt-screen.ts
 +++ b/packages/tui/src/tui-alt-screen.ts
-@@ -71,8 +71,9 @@
- const FOCUS_OUT = "\x1b[O";
- const BEGIN_SYNCHRONIZED_OUTPUT = "\x1b[?2026h";
- const END_SYNCHRONIZED_OUTPUT = "\x1b[?2026l";
+@@ -84,8 +84,9 @@
+ 	/** How many rows it moved up; negative when it moved down. */
+ 	up: number;
+ }
 -const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 -const OSC133_PROMPT_START = /^\x1b\]133;A(?:\x07|\x1b\\)/;
 +const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:;pi=user)?(?:\x07|\x1b\\))+/;
 +const OSC133_PROMPT_START = /^\x1b\]133;A(?:;pi=user)?(?:\x07|\x1b\\)/;
 +const OSC133_USER_START = /^\x1b\]133;A;pi=user(?:\x07|\x1b\\)/;
  const PAGE_SCROLL_OVERLAP = 4;
- const ALT_WHEEL_SCROLL_MULTIPLIER = 5;
- const MAX_CACHED_OFFSCREEN_KITTY_IMAGES = 16;
-@@ -182,9 +183,10 @@
+ /** The keys that act on the viewport: what they do reads the document's lines or its height. */
+ const VIEWPORT_KEYS: readonly Keybinding[] = [
+@@ -213,9 +214,10 @@
  	searchNavigationButtonStyle?: (text: string, hovered: boolean) => string;
  	/**
  	 * Render a clickable jump-to-end label. It is centered on the last row of a follow-end
@@ -70,7 +66,7 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  	/** Open an OSC 8 hyperlink activated with a primary-button click. */
  	openUrl?: (url: string) => void;
  	/** Handle an unmodified secondary-button press for clipboard paste. Currently enabled on Windows only. */
-@@ -228,6 +230,7 @@
+@@ -274,6 +276,7 @@
  	private scrollbarDrag?: ScrollbarDrag;
  	private scrollbarHover?: ScrollView;
  	private scrollToEndIndicatorRect?: ScrollToEndIndicatorRect;
@@ -78,7 +74,7 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  	private activeSearch?: ActiveSearch;
  	private pressedUrl?: string;
  	private selectionDragged = false;
-@@ -247,7 +250,8 @@
+@@ -293,7 +296,8 @@
  	private readonly searchMatchStyle: (text: string) => string;
  	private readonly searchCurrentMatchStyle: (text: string) => string;
  	private readonly searchNavigationButtonStyle: (text: string, hovered: boolean) => string;
@@ -88,7 +84,7 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  	private readonly openUrl?: (url: string) => void;
  	private readonly onRightClickPaste?: () => void;
  	private copyOnSelect: boolean;
-@@ -275,6 +279,7 @@
+@@ -337,6 +341,7 @@
  		this.searchCurrentMatchStyle = options.searchCurrentMatchStyle ?? ((text) => `\x1b[1;7m${text}\x1b[22;27m`);
  		this.searchNavigationButtonStyle = options.searchNavigationButtonStyle ?? ((text) => text);
  		this.scrollToEndIndicator = options.scrollToEndIndicator;
@@ -96,7 +92,35 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  		this.openUrl = options.openUrl;
  		this.onRightClickPaste = options.onRightClickPaste;
  		this.copyOnSelect = options.copyOnSelect ?? true;
-@@ -1050,6 +1055,20 @@
+@@ -731,6 +736,16 @@
+ 		}
+ 	}
+ 
++	private scrollToLastUserPrompt(): void {
++		if (!this.currentLayout) return;
++		const scrollView = this.getPrimaryScrollView();
++		const lines = getScrollViewBox(this.currentLayout, scrollView)?.scrollContentLines;
++		const row = lines?.findLastIndex((line) => OSC133_USER_START.test(line)) ?? -1;
++		if (row < 0) return;
++		scrollView.scrollTo(row, { disableFollow: true });
++		this.requestViewRender();
++	}
++
+ 	private toggleSearch(): void {
+ 		if (this.activeSearch) {
+ 			this.closeSearch();
+@@ -1000,6 +1015,10 @@
+ 			if (!isRelease) this.scrollBy(1);
+ 			return { consume: true };
+ 		}
++		if (keybindings.matches(data, "tui.altScreen.lastUserPrompt")) {
++			if (!isRelease) this.scrollToLastUserPrompt();
++			return { consume: true };
++		}
+ 		if (keybindings.matches(data, "tui.altScreen.previousPrompt")) {
+ 			if (!isRelease) this.scrollToPrompt(-1);
+ 			return { consume: true };
+@@ -1262,6 +1281,20 @@
  	}
  
  	private handleScrollToEndIndicatorMouseEvent(event: SgrMouseEvent): boolean {
@@ -117,7 +141,7 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  		const rect = this.scrollToEndIndicatorRect;
  		if (!rect || event.release || (event.button & 32) !== 0 || (event.button & 3) !== 0) return false;
  		if (event.y !== rect.row || event.x < rect.column || event.x >= rect.column + rect.width) return false;
-@@ -1661,11 +1680,17 @@
+@@ -1907,11 +1940,17 @@
  		if (!this.scrollToEndIndicator || !scrollView.followEnd || scrollView.isFollowingEnd) return screen;
  		const box = getScrollViewBox(layout, scrollView);
  		const clip = box?.clip;
@@ -137,10 +161,13 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
  		const labelWidth = visibleWidth(label);
  		const column = clip.x + Math.floor((clip.width - labelWidth) / 2);
  		const rightEdge = scrollbarColumn ?? clip.x + clip.width;
-@@ -1679,6 +1704,42 @@
- 		return result;
- 	}
- 
+@@ -1922,6 +1961,42 @@
+ 		const result = [...screen];
+ 		result[row] = compositeTuiLine(result[row] ?? "", text, column, textWidth, width);
+ 		this.scrollToEndIndicatorRect = { row, column, width: textWidth };
++		return result;
++	}
++
 +	private compositeScrollToLastPromptIndicator(screen: string[], layout: LayoutFrame, width: number): string[] {
 +		this.scrollToLastPromptIndicatorRect = undefined;
 +		const scrollView = layout.primaryScrollView ?? this.implicitScrollView;
@@ -174,34 +201,76 @@ diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-scree
 +		const result = [...screen];
 +		result[row] = compositeTuiLine(result[row] ?? "", text, column, textWidth, width);
 +		this.scrollToLastPromptIndicatorRect = { row, column, width: textWidth, targetRow };
-+		return result;
-+	}
-+
- 	private compositeFlashes(screen: string[], width: number, height: number): string[] {
- 		const flashLines = this.flashes.render(width).slice(-height);
- 		if (flashLines.length === 0) return screen;
-@@ -1709,6 +1770,7 @@
- 		let screen = this.resolveFakeCursors(nextLayout.lines.map((line) => line.replace(OSC133_ZONE_PREFIX, "")));
+ 		return result;
+ 	}
+ 
+@@ -2080,6 +2155,7 @@
+ 		let screen = resolved.slice();
  		screen = this.applySearchHighlights(screen, nextLayout);
  		screen = this.compositeScrollToEndIndicator(screen, nextLayout, width);
 +		screen = this.compositeScrollToLastPromptIndicator(screen, nextLayout, width);
  		screen = this.compositeOverlays(screen, width, height);
  		if (screen.length > height) screen = screen.slice(screen.length - height);
  		screen = this.applySelection(screen, nextLayout);
-diff --git a/packages/tui/test/jump-to-last-user.test.ts b/packages/tui/test/jump-to-last-user.test.ts
-new file mode 100644
 --- /dev/null
 +++ b/packages/tui/test/jump-to-last-user.test.ts
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,284 @@
 +import assert from "node:assert/strict";
 +import { it } from "node:test";
 +import { ScrollView } from "../src/components/scroll-view.ts";
 +import { Text } from "../src/components/text.ts";
++import { getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS } from "../src/keybindings.ts";
 +import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 +import { VirtualTerminal } from "./virtual-terminal.ts";
 +
 +const prompt = "\x1b]133;A;pi=user\x07";
 +const label = " Jump to last user message ";
++
++it("uses configured last-user and bottom shortcuts without replacing adjacent prompt navigation", async () => {
++	const original = getKeybindings();
++	const terminal = new VirtualTerminal(60, 6);
++	const tui = new TuiAltScreen(terminal);
++	const lines = [
++		`${prompt}first user`,
++		"\x1b]133;A\x07old answer",
++		`${prompt}last user`,
++		"\x1b]133;A\x07assistant reply",
++		...Array.from({ length: 20 }, (_, i) => `answer ${i}`),
++	];
++	const transcript = new ScrollView(new Text(lines.join("\n"), 0, 0), { follow: "end", primary: true });
++	tui.setLayoutRoot(transcript);
++	setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, {
++		"tui.altScreen.previousPrompt": "ctrl+up",
++		"tui.altScreen.nextPrompt": "ctrl+down",
++		"tui.altScreen.lastUserPrompt": "ctrl+shift+up",
++		"tui.altScreen.bottom": "ctrl+shift+down",
++	}));
++	try {
++		tui.start();
++		await terminal.waitForRender();
++		const bottom = transcript.scrollTop;
++		terminal.sendInput("\x1b[1;5A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 3);
++		terminal.sendInput("\x1b[1;5A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 2);
++		terminal.sendInput("\x1b[1;5B");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 3);
++		terminal.sendInput("\x1b[1;6A");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, 2);
++		assert.equal(transcript.isFollowingEnd, false);
++		terminal.sendInput("\x1b[1;6B");
++		await terminal.waitForRender();
++		assert.equal(transcript.scrollTop, bottom);
++		assert.equal(transcript.isFollowingEnd, true);
++	} finally {
++		tui.stop();
++		setKeybindings(original);
++	}
++});
 +
 +it("jumps to the most recent user prompt, not the first, without following new output", async () => {
 +	const terminal = new VirtualTerminal(60, 6);
@@ -451,94 +520,3 @@ new file mode 100644
  	},
  	"tui.altScreen.search": {
  		defaultKeys: "ctrl+shift+f",
---- a/packages/tui/src/tui-alt-screen.ts
-+++ b/packages/tui/src/tui-alt-screen.ts
-@@ -543,6 +543,16 @@
- 		}
- 	}
- 
-+	private scrollToLastUserPrompt(): void {
-+		if (!this.currentLayout) return;
-+		const scrollView = this.getPrimaryScrollView();
-+		const lines = getScrollViewBox(this.currentLayout, scrollView)?.scrollContentLines;
-+		const row = lines?.findLastIndex((line) => OSC133_USER_START.test(line)) ?? -1;
-+		if (row < 0) return;
-+		scrollView.scrollTo(row, { disableFollow: true });
-+		this.requestViewRender();
-+	}
-+
- 	private toggleSearch(): void {
- 		if (this.activeSearch) {
- 			this.closeSearch();
-@@ -800,6 +810,10 @@
- 		}
- 		if (keybindings.matches(data, "tui.altScreen.lineDown")) {
- 			if (!isRelease) this.scrollBy(1);
-+			return { consume: true };
-+		}
-+		if (keybindings.matches(data, "tui.altScreen.lastUserPrompt")) {
-+			if (!isRelease) this.scrollToLastUserPrompt();
- 			return { consume: true };
- 		}
- 		if (keybindings.matches(data, "tui.altScreen.previousPrompt")) {
---- a/packages/tui/test/jump-to-last-user.test.ts
-+++ b/packages/tui/test/jump-to-last-user.test.ts
-@@ -2,11 +2,58 @@
- import { it } from "node:test";
- import { ScrollView } from "../src/components/scroll-view.ts";
- import { Text } from "../src/components/text.ts";
-+import { getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS } from "../src/keybindings.ts";
- import { TuiAltScreen } from "../src/tui-alt-screen.ts";
- import { VirtualTerminal } from "./virtual-terminal.ts";
- 
- const prompt = "\x1b]133;A;pi=user\x07";
- const label = " Jump to last user message ";
-+
-+it("uses configured last-user and bottom shortcuts without replacing adjacent prompt navigation", async () => {
-+	const original = getKeybindings();
-+	const terminal = new VirtualTerminal(60, 6);
-+	const tui = new TuiAltScreen(terminal);
-+	const lines = [
-+		`${prompt}first user`,
-+		"\x1b]133;A\x07old answer",
-+		`${prompt}last user`,
-+		"\x1b]133;A\x07assistant reply",
-+		...Array.from({ length: 20 }, (_, i) => `answer ${i}`),
-+	];
-+	const transcript = new ScrollView(new Text(lines.join("\n"), 0, 0), { follow: "end", primary: true });
-+	tui.setLayoutRoot(transcript);
-+	setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, {
-+		"tui.altScreen.previousPrompt": "ctrl+up",
-+		"tui.altScreen.nextPrompt": "ctrl+down",
-+		"tui.altScreen.lastUserPrompt": "ctrl+shift+up",
-+		"tui.altScreen.bottom": "ctrl+shift+down",
-+	}));
-+	try {
-+		tui.start();
-+		await terminal.waitForRender();
-+		const bottom = transcript.scrollTop;
-+		terminal.sendInput("\x1b[1;5A");
-+		await terminal.waitForRender();
-+		assert.equal(transcript.scrollTop, 3);
-+		terminal.sendInput("\x1b[1;5A");
-+		await terminal.waitForRender();
-+		assert.equal(transcript.scrollTop, 2);
-+		terminal.sendInput("\x1b[1;5B");
-+		await terminal.waitForRender();
-+		assert.equal(transcript.scrollTop, 3);
-+		terminal.sendInput("\x1b[1;6A");
-+		await terminal.waitForRender();
-+		assert.equal(transcript.scrollTop, 2);
-+		assert.equal(transcript.isFollowingEnd, false);
-+		terminal.sendInput("\x1b[1;6B");
-+		await terminal.waitForRender();
-+		assert.equal(transcript.scrollTop, bottom);
-+		assert.equal(transcript.isFollowingEnd, true);
-+	} finally {
-+		tui.stop();
-+		setKeybindings(original);
-+	}
-+});
- 
- it("jumps to the most recent user prompt, not the first, without following new output", async () => {
- 	const terminal = new VirtualTerminal(60, 6);

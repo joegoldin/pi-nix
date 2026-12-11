@@ -70,9 +70,10 @@
 
           src = pkgs.applyPatches {
             src = pkgs.fetchFromGitHub {
-              owner = "earendil-works";
-              repo = "pi";
-              inherit rev hash;
+              owner = "opensec-git";
+              repo = "Pi-Bolt";
+              rev = current.boltTag;
+              inherit hash;
             };
             patches = [
               ./coding-agent/open-browser.patch
@@ -154,6 +155,8 @@
             coding-agent-bun = bunPkgs.callPackage ./coding-agent/package-bun.nix {
               inherit src version patch;
             };
+
+            coding-agent-bolt = pkgs.callPackage ./coding-agent/bolt-release.nix { };
 
             docs-md =
               let

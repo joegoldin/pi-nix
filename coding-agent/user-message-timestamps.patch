@@ -1,23 +1,25 @@
-diff --git a/packages/coding-agent/src/modes/interactive/components/user-message.ts b/packages/coding-agent/src/modes/interactive/components/user-message.ts
 --- a/packages/coding-agent/src/modes/interactive/components/user-message.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/user-message.ts
 @@ -1,4 +1,4 @@
--import { Container, Markdown, type MarkdownTheme } from "@earendil-works/pi-tui";
-+import { Container, Markdown, type MarkdownTheme, visibleWidth } from "@earendil-works/pi-tui";
+-import { Container, Markdown, type MarkdownTheme, markReportsChanges } from "@earendil-works/pi-tui";
++import { Container, Markdown, type MarkdownTheme, markReportsChanges, visibleWidth } from "@earendil-works/pi-tui";
  import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
  import { getMarkdownTheme, theme } from "../theme/theme.ts";
- import { createMarkdownTransform } from "./markdown-transform.ts";
-@@ -17,6 +17,8 @@
+ import { mentionsAny } from "./assistant-message.ts";
+@@ -18,9 +18,9 @@
  	private markdownTransformers: readonly MarkdownTransformer[];
  	private messageId?: string;
  	private timestamp?: string;
+-	/** The children's lines with the prompt markers added, and the lines they were added to. */
+-	private markedFrom?: string[];
+-	private markedLines: string[] = [];
 +	/** The saved message time shown in the corner, including when replaying history. */
 +	private displayTime?: number;
--	private zoneLines?: { source: readonly string[]; lines: string[] };
 +	private zoneLines?: { source: readonly string[]; lines: string[]; timeZoneOffset?: number };
  
  	constructor(
-@@ -26,6 +28,7 @@
+ 		text: string,
+@@ -29,6 +29,7 @@
  		markdownTransformers: readonly MarkdownTransformer[] = [],
  		messageId?: string,
  		timestamp?: string,
@@ -25,7 +27,7 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/user-message
  	) {
  		super();
  		this.text = text;
-@@ -34,6 +37,7 @@
+@@ -37,6 +38,7 @@
  		this.markdownTransformers = markdownTransformers;
  		this.messageId = messageId;
  		this.timestamp = timestamp;
@@ -33,14 +35,24 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/user-message
  		this.rebuild();
  	}
  
-@@ -80,6 +84,17 @@
+@@ -84,15 +86,26 @@
+ 		if (lines.length === 0) {
+ 			return lines;
+ 		}
+-		// The marked lines are kept with the lines they were made from: same lines, same array (renderShared()).
+-		if (lines !== this.markedFrom) {
+-			const marked = lines.slice();
+-			marked[0] = OSC133_ZONE_START + marked[0];
+-			marked[marked.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + marked[marked.length - 1];
+-			this.markedFrom = lines;
+-			this.markedLines = marked;
++
 +		const date = this.displayTime === undefined ? undefined : new Date(this.displayTime);
 +		const offset = date?.getTimezoneOffset();
 +		const timeZoneOffset = Number.isFinite(offset) ? offset : undefined;
- 		// Container output is shared across frames; copy it once per change instead of mutating it.
--		if (this.zoneLines?.source !== lines) {
++		// Container output is shared across frames; copy it once per change instead of mutating it.
 +		if (this.zoneLines?.source !== lines || this.zoneLines.timeZoneOffset !== timeZoneOffset) {
- 			const zoned = [...lines];
++			const zoned = [...lines];
 +			// The top padding already belongs to this message, so no transcript row is added.
 +			if (date && timeZoneOffset !== undefined) {
 +				const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -49,27 +61,30 @@ diff --git a/packages/coding-agent/src/modes/interactive/components/user-message
 +					zoned[0] = theme.bg("userMessageBg", " ".repeat(left) + theme.fg("dim", time) + " ".repeat(this.outputPad));
 +				}
 +			}
- 			zoned[0] = OSC133_ZONE_START + zoned[0];
- 			zoned[zoned.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + zoned[zoned.length - 1];
--			this.zoneLines = { source: lines, lines: zoned };
++			zoned[0] = OSC133_ZONE_START + zoned[0];
++			zoned[zoned.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + zoned[zoned.length - 1];
 +			this.zoneLines = { source: lines, lines: zoned, timeZoneOffset };
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index d8e2390..11b787b 100644
+ 		}
+-		return this.markedLines;
++		return this.zoneLines.lines;
+ 	}
+ }
+ 
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -4105,6 +4105,7 @@ export class InteractiveMode {
- 								this.getMarkdownTransformers(),
+@@ -4693,6 +4693,7 @@
+ 									options?.markdownTransformers ?? this.getMarkdownTransformers(),
+ 									options?.messageId,
+ 									options?.timestamp,
++									message.timestamp,
+ 								),
+ 						);
+ 					const skillBlock = parseSkillBlock(textContent);
+@@ -4705,6 +4706,7 @@
+ 								options?.markdownTransformers ?? this.getMarkdownTransformers(),
  								options?.messageId,
  								options?.timestamp,
 +								message.timestamp,
  							);
- 							this.chatContainer.addChild(userComponent);
- 						}
-@@ -4116,6 +4117,7 @@ export class InteractiveMode {
- 							this.getMarkdownTransformers(),
- 							options?.messageId,
- 							options?.timestamp,
-+							message.timestamp,
- 						);
- 						this.chatContainer.addChild(userComponent);
- 					}
+ 							component.setExpanded(this.toolOutputExpanded);
+ 							return component;

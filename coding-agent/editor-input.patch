@@ -1,8 +1,6 @@
-diff --git a/packages/coding-agent/src/core/extensions/runner.ts b/packages/coding-agent/src/core/extensions/runner.ts
-index bf2c638..9c4a3ff 100644
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -334,6 +334,7 @@ const noOpUIContext: ExtensionUIContext = {
+@@ -372,6 +372,7 @@
  	input: async () => undefined,
  	notify: () => {},
  	onTerminalInput: () => () => {},
@@ -10,11 +8,9 @@ index bf2c638..9c4a3ff 100644
  	setStatus: () => {},
  	setWorkingMessage: () => {},
  	setWorkingVisible: () => {},
-diff --git a/packages/coding-agent/src/core/extensions/types.ts b/packages/coding-agent/src/core/extensions/types.ts
-index 7fcc870..bde01a1 100644
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -177,6 +177,9 @@ export interface ExtensionUIContext {
+@@ -194,6 +194,9 @@
  	/** Listen to raw terminal input (interactive mode only). Returns an unsubscribe function. */
  	onTerminalInput(handler: TerminalInputHandler): () => void;
  
@@ -24,11 +20,9 @@ index 7fcc870..bde01a1 100644
  	/** Set status text in the footer/status bar. Pass undefined to clear. */
  	setStatus(key: string, text: string | undefined): void;
  
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index e255b11..134a55d 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -589,6 +589,8 @@ export class InteractiveMode {
+@@ -828,6 +828,8 @@
  	 * order. Reset removes only these, not pi's own overlays.
  	 */
  	private readonly extensionOverlays = new Map<OverlayHandle, () => void>();
@@ -37,7 +31,7 @@ index e255b11..134a55d 100644
  	private extensionTerminalInputSubscriptions = new Set<{
  		handler: (data: string) => { consume?: boolean; data?: string } | undefined;
  		unsubscribe: () => void;
-@@ -2731,6 +2733,31 @@ export class InteractiveMode {
+@@ -3193,6 +3195,31 @@
  		this.ui.requestRender();
  	}
  
@@ -69,7 +63,7 @@ index e255b11..134a55d 100644
  	private addExtensionTerminalInputListener(
  		handler: (data: string) => { consume?: boolean; data?: string } | undefined,
  	): () => void {
-@@ -2752,6 +2779,7 @@ export class InteractiveMode {
+@@ -3214,6 +3241,7 @@
  	private clearExtensionTerminalInputListeners(): void {
  		for (const subscription of this.extensionTerminalInputSubscriptions) subscription.unsubscribe();
  		this.extensionTerminalInputSubscriptions.clear();
@@ -77,15 +71,15 @@ index e255b11..134a55d 100644
  	}
  
  	/**
-@@ -2779,6 +2807,7 @@ export class InteractiveMode {
- 			input: (title, placeholder, opts) => this.showExtensionInput(title, placeholder, opts),
+@@ -3316,6 +3344,7 @@
+ 					: this.showExtensionInput(title, placeholder, opts),
  			notify: (message, type) => this.showExtensionNotify(message, type),
  			onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
 +			onEditorInput: (handler) => this.addExtensionEditorInputListener(handler),
  			setStatus: (key, text) => this.setExtensionStatus(key, text),
  			setWorkingMessage: (message) => {
  				this.workingMessage = message;
-@@ -3047,6 +3076,7 @@ export class InteractiveMode {
+@@ -3604,6 +3633,7 @@
  			this.editor = this.defaultEditor;
  		}
  
@@ -93,19 +87,17 @@ index e255b11..134a55d 100644
  		if (!dialogOpen) this.editorContainer.addChild(this.editor as Component);
  		if (this.activeStatusIndicator) {
  			this.statusContainer.clear();
-diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-index afd8267..82093cd 100644
 --- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
 +++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-@@ -169,6 +169,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
- 			return () => {};
- 		},
+@@ -209,6 +209,11 @@
  
-+		onEditorInput(): () => void {
-+			// Editor input not supported in RPC mode
+ 		onTerminalInput(): () => void {
+ 			// Raw terminal input not supported in RPC mode
 +			return () => {};
 +		},
 +
- 		setStatus(key: string, text: string | undefined): void {
- 			// Fire and forget - no response needed
- 			output({
++		onEditorInput(): () => void {
++			// Editor input not supported in RPC mode
+ 			return () => {};
+ 		},
+ 

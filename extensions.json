@@ -9,9 +9,9 @@
     "prompts": []
   },
   "pi-lens": {
-    "version": "4.5.3",
-    "url": "https://registry.npmjs.org/pi-lens/-/pi-lens-4.5.3.tgz",
-    "hash": "sha512-4zq3oOuMm1BxAREDufVjevzCWUANNoJDbYrmXXrFlS5lT206X6EX0VZ7bC8Z9VH7uS1aMVkWjdxf24MFQeFdqQ==",
+    "version": "4.6.0",
+    "url": "https://registry.npmjs.org/pi-lens/-/pi-lens-4.6.0.tgz",
+    "hash": "sha512-Q7tvGjE3uznhQ4QiyoePQj7cpggaT2P7hhz1EDDddwb8ZtgofNk+sO+CytYMN51105DKRTSqdWHYy15D7AblRQ==",
     "bundled": false,
     "entrypoints": [],
     "skills": [

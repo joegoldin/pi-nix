@@ -1,9 +1,10 @@
 {
-  "rev": "v1.7.0",
-  "hash": "sha256-EevNAo5UMNFm9PqKnBpShkbzw+qUtSgdmd5K+bY/EGc=",
+  "rev": "v1.9.0",
+  "hash": "sha256-7Jxf3flrSXbDdpHh41zi8zF4rxp/CGs6JSH9Yr9/K6o=",
   "projects": {
     "coding-agent": {
-      "npmDepsHash": "sha256-rXFk27/OP2rDAzY1PBqQB7yKzEZxLR4+ivIKsdt5/sw="
+      "npmDepsHash": "sha256-0oWj6wO2bbAJ+VYGD796l0MC1rkZiuqj9MWVHEjFcIA="
     }
-  }
+  },
+  "boltTag": "bolt-v1.4.1"
 }

@@ -1,8 +1,6 @@
-diff --git a/packages/coding-agent/src/core/extensions/runner.ts b/packages/coding-agent/src/core/extensions/runner.ts
-index 9c4a3ff..637940a 100644
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -341,6 +341,8 @@ const noOpUIContext: ExtensionUIContext = {
+@@ -379,6 +379,8 @@
  	setWorkingIndicator: () => {},
  	setHiddenThinkingLabel: () => {},
  	setWidget: () => {},
@@ -11,11 +9,9 @@ index 9c4a3ff..637940a 100644
  	setFooter: () => {},
  	setHeader: () => {},
  	setTitle: () => {},
-diff --git a/packages/coding-agent/src/core/extensions/types.ts b/packages/coding-agent/src/core/extensions/types.ts
-index bde01a1..29714e6 100644
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -210,6 +210,13 @@ export interface ExtensionUIContext {
+@@ -227,6 +227,13 @@
  		options?: ExtensionWidgetOptions,
  	): void;
  
@@ -29,8 +25,6 @@ index bde01a1..29714e6 100644
  	/** Set a custom footer component, or undefined to restore the built-in footer.
  	 *
  	 * The factory receives a FooterDataProvider for data not otherwise accessible:
-diff --git a/packages/coding-agent/src/modes/interactive/chat-viewport.ts b/packages/coding-agent/src/modes/interactive/chat-viewport.ts
-index eff762a..ae18089 100644
 --- a/packages/coding-agent/src/modes/interactive/chat-viewport.ts
 +++ b/packages/coding-agent/src/modes/interactive/chat-viewport.ts
 @@ -1,4 +1,4 @@
@@ -39,7 +33,7 @@ index eff762a..ae18089 100644
  
  export interface ChatViewportOptions {
  	readonly document: Component;
-@@ -16,6 +16,7 @@ export interface ChatViewportOptions {
+@@ -16,6 +16,7 @@
  export interface ChatViewport {
  	readonly root: Component;
  	readonly transcript: ScrollView;
@@ -47,7 +41,7 @@ index eff762a..ae18089 100644
  }
  
  /** Shared fullscreen transcript and fixed input-dock layout. */
-@@ -28,18 +29,45 @@ export function createChatViewport(options: ChatViewportOptions): ChatViewport {
+@@ -28,18 +29,45 @@
  		...(options.scrollbarTrackStyle === undefined ? {} : { scrollbarTrackStyle: options.scrollbarTrackStyle }),
  		...(options.scrollbarThumbStyle === undefined ? {} : { scrollbarThumbStyle: options.scrollbarThumbStyle }),
  	});
@@ -95,23 +89,21 @@ index eff762a..ae18089 100644
  			{ component: dock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
  		]),
  	};
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index 134a55d..215b5ec 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -143,7 +143,7 @@ import { stripBom } from "../../utils/text.ts";
- import { ensureTool, type ToolStatus } from "../../utils/tools-manager.ts";
+@@ -171,7 +171,7 @@
  import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
+ import { onUnhandledRejection } from "../uncaught-errors.ts";
  import { reportBug } from "./bug-report.ts";
 -import { createChatViewport } from "./chat-viewport.ts";
 +import { type ChatViewport, createChatViewport } from "./chat-viewport.ts";
  import { ArminComponent } from "./components/armin.ts";
  import { AssistantMessageComponent } from "./components/assistant-message.ts";
  import { BashExecutionComponent } from "./components/bash-execution.ts";
-@@ -473,6 +473,10 @@ export class InteractiveMode {
+@@ -688,6 +688,10 @@
  	private mainScreenRenderState: TuiMainScreenRenderState | undefined;
  	private loadedResourcesContainer: Container;
- 	private chatContainer: Container;
+ 	private chatContainer: TranscriptContainer;
 +	private chatViewport: ChatViewport | undefined;
 +	private extensionSidebar: { key: string; component: Component & { dispose?(): void }; options: Parameters<ExtensionUIContext["setSidebar"]>[2] } | undefined;
 +	private messageComponents = new WeakMap<AgentMessage, Component>();
@@ -119,7 +111,15 @@ index 134a55d..215b5ec 100644
  	private documentContainer: Container;
  	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
  	private fullscreenLayoutRoot: Component | undefined;
-@@ -971,6 +975,9 @@ export class InteractiveMode {
+@@ -1203,6 +1207,7 @@
+ 					scrollbarTrackStyle: (text) => theme.fg("scrollbarTrack", text),
+ 					scrollbarThumbStyle: (text) => theme.fg("scrollbarThumb", text),
+ 				});
++				this.chatViewport = viewport;
+ 				this.transcriptScrollView = viewport.transcript;
+ 				this.transcriptScrollView.estimatedPrefixHeight = () => this.chatContainer.estimatedPrefixHeight;
+ 				this.fullscreenLayoutRoot = viewport.root;
+@@ -1264,6 +1269,9 @@
  			nextUi.restoreRenderState(this.mainScreenRenderState);
  		}
  		this.renderer = nextUi;
@@ -129,33 +129,25 @@ index 134a55d..215b5ec 100644
  		this.options.tuiMode = mode;
  		this.mountInteractiveTui(nextUi, components);
  		nextUi.invalidate();
-@@ -1019,6 +1026,7 @@ export class InteractiveMode {
- 			scrollbarTrackStyle: (text) => theme.fg("scrollbarTrack", text),
- 			scrollbarThumbStyle: (text) => theme.fg("scrollbarThumb", text),
- 		});
-+		this.chatViewport = viewport;
- 		this.transcriptScrollView = viewport.transcript;
- 		this.fullscreenLayoutRoot = viewport.root;
- 		this.mountInteractiveTui(this.renderer, [
-@@ -2140,7 +2148,7 @@ export class InteractiveMode {
+@@ -2491,7 +2499,7 @@
  						return { cancelled: true };
  					}
  
--					this.chatContainer.clear();
+-					clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +					this.clearChat();
  					this.renderInitialMessages();
  					if (result.editorText && !this.editor.getText().trim()) {
  						this.editor.setText(result.editorText);
-@@ -2340,7 +2348,7 @@ export class InteractiveMode {
+@@ -2735,7 +2743,7 @@
  
  	private renderCurrentSessionState(): void {
  		this.loadedResourcesContainer.clear();
--		this.chatContainer.clear();
+-		clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +		this.clearChat();
  		this.pendingMessagesContainer.clear();
  		this.pendingBashComponents = [];
  		this.compactionQueuedMessages = [];
-@@ -2539,6 +2547,35 @@ export class InteractiveMode {
+@@ -3001,6 +3009,36 @@
  	/**
  	 * Set an extension widget (string array or custom component).
  	 */
@@ -174,6 +166,7 @@ index 134a55d..215b5ec 100644
 +		if (!(this.renderer instanceof TuiAltScreen)) return false;
 +		const entry = this.sessionManager.getBranch().find(entry => entry.id === id);
 +		if (!entry || entry.type !== "message") return false;
++		this.chatContainer.completeNow();
 +		const component = entry.message.role === "toolResult"
 +			? this.historyTools.get(entry.message.toolCallId) : this.messageComponents.get(entry.message);
 +		if (!component || !this.renderer.scrollToComponent(component)) return false;
@@ -183,7 +176,7 @@ index 134a55d..215b5ec 100644
 +
 +	private clearChat(): void {
 +		if (this.renderer instanceof TuiAltScreen) this.renderer.clearComponentHighlight();
-+		this.chatContainer.clear();
++		clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +		this.messageComponents = new WeakMap();
 +		this.historyTools.clear();
 +	}
@@ -191,7 +184,7 @@ index 134a55d..215b5ec 100644
  	private setExtensionWidget(
  		key: string,
  		content: string[] | ((tui: TUI, thm: Theme) => Component & { dispose?(): void }) | undefined,
-@@ -2588,6 +2625,9 @@ export class InteractiveMode {
+@@ -3050,6 +3088,9 @@
  		for (const widget of this.extensionWidgetsBelow.values()) {
  			widget.dispose?.();
  		}
@@ -201,7 +194,7 @@ index 134a55d..215b5ec 100644
  		this.extensionWidgetsAbove.clear();
  		this.extensionWidgetsBelow.clear();
  		this.renderWidgets();
-@@ -2819,6 +2859,8 @@ export class InteractiveMode {
+@@ -3356,6 +3397,8 @@
  			setWorkingIndicator: (options) => this.setWorkingIndicator(options),
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
@@ -210,24 +203,24 @@ index 134a55d..215b5ec 100644
  			setFooter: (factory) => this.setExtensionFooter(factory),
  			setHeader: (factory) => this.setExtensionHeader(factory),
  			setTitle: (title) => this.ui.terminal.setTitle(title),
-@@ -3624,7 +3666,7 @@ export class InteractiveMode {
+@@ -4206,7 +4249,7 @@
  				} else if (event.entry.type === "compaction") {
  					const entries = this.sessionManager.buildContextEntries();
  					if (entries[0]?.id !== event.entry.id) break;
--					this.chatContainer.clear();
+-					clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +					this.clearChat();
  					const branch = this.sessionManager.getBranch();
  					const compactionIndex = branch.findIndex((entry) => entry.id === event.entry.id);
  					const entriesAfterCompaction = new Set(branch.slice(compactionIndex + 1).map((entry) => entry.id));
-@@ -3706,6 +3748,7 @@ export class InteractiveMode {
- 								component.setExpanded(this.toolOutputExpanded);
+@@ -4295,6 +4338,7 @@
  								this.chatContainer.addChild(component);
  								this.pendingTools.set(content.id, component);
+ 								changed = true;
 +								this.historyTools.set(content.id, component);
  							} else {
  								const component = this.pendingTools.get(content.id);
- 								if (component) {
-@@ -3722,6 +3765,7 @@ export class InteractiveMode {
+ 								// (It requests a render itself when the arguments changed.)
+@@ -4311,6 +4355,7 @@
  				if (event.message.role === "user") break;
  				if (this.streamingComponent && event.message.role === "assistant") {
  					this.streamingMessage = event.message;
@@ -235,7 +228,7 @@ index 134a55d..215b5ec 100644
  					let errorMessage: string | undefined;
  					if (this.streamingMessage.stopReason === "aborted") {
  						const retryAttempt = this.session.retryAttempt;
-@@ -3785,6 +3829,7 @@ export class InteractiveMode {
+@@ -4380,6 +4425,7 @@
  					component.setExpanded(this.toolOutputExpanded);
  					this.chatContainer.addChild(component);
  					this.pendingTools.set(event.toolCallId, component);
@@ -243,77 +236,72 @@ index 134a55d..215b5ec 100644
  				}
  				component.markExecutionStarted();
  				this.ui.requestRender();
-@@ -3873,7 +3918,7 @@ export class InteractiveMode {
+@@ -4476,7 +4522,7 @@
  					if (entries[0]?.type !== "compaction") {
  						throw new Error("Completed compaction is missing from the session context");
  					}
--					this.chatContainer.clear();
+-					clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +					this.clearChat();
  					// The latest compaction is prepended for model context; append it below at its chronological position.
  					this.renderSessionEntries(entries.slice(1));
  					this.addMessageToChat(
-@@ -4045,6 +4090,7 @@ export class InteractiveMode {
- 		message: AgentMessage,
- 		options?: { populateHistory?: boolean; messageId?: string; timestamp?: string },
+@@ -4649,8 +4695,13 @@
+ 		},
  	): void {
-+		const start = this.chatContainer.children.length;
+ 		const addRow = (create: () => Component, defer = options?.defer) => {
+-			if (defer) this.chatContainer.addDeferredChild(create);
+-			else this.chatContainer.addChild(create());
++			const tracked = () => {
++				const component = create();
++				if (!(component instanceof Spacer) && !this.messageComponents.has(message)) this.messageComponents.set(message, component);
++				return component;
++			};
++			if (defer) this.chatContainer.addDeferredChild(tracked);
++			else this.chatContainer.addChild(tracked());
+ 		};
  		switch (message.role) {
  			case "bashExecution": {
- 				const component = new BashExecutionComponent(
-@@ -4185,6 +4231,8 @@ export class InteractiveMode {
- 				const _exhaustive: never = message;
- 			}
- 		}
-+		const component = this.chatContainer.children.slice(start).find(child => !(child instanceof Spacer));
-+		if (component) this.messageComponents.set(message, component);
- 	}
- 
- 	private renderSessionItems(
-@@ -4245,6 +4293,7 @@ export class InteractiveMode {
- 						);
- 						component.setExpanded(this.toolOutputExpanded);
- 						this.chatContainer.addChild(component);
-+						this.historyTools.set(content.id, component);
- 
- 						if (message.stopReason === "aborted" || message.stopReason === "error") {
- 							let errorMessage: string;
-@@ -4480,7 +4529,7 @@ export class InteractiveMode {
+@@ -4887,6 +4938,7 @@
+ 								cwd,
+ 							);
+ 							component.setExpanded(this.toolOutputExpanded);
++							this.historyTools.set(content.id, component);
+ 							return component;
+ 						};
+ 						const error = restoredToolError(message, this.session.retryAttempt);
+@@ -5132,7 +5184,7 @@
  	}
  
  	private rebuildChatFromMessages(): void {
--		this.chatContainer.clear();
+-		clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +		this.clearChat();
  		this.renderSessionEntries(this.sessionManager.buildContextEntries());
  	}
  
-@@ -5936,7 +5985,7 @@ export class InteractiveMode {
+@@ -6737,7 +6789,7 @@
  						}
  
  						// Update UI
--						this.chatContainer.clear();
+-						clearTranscriptForRebuild(this.renderer, this.chatContainer);
 +						this.clearChat();
  						this.renderInitialMessages();
  						if (result.editorText && !this.editor.getText().trim()) {
  							this.editor.setText(result.editorText);
-diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-index 82093cd..ead7023 100644
 --- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
 +++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-@@ -220,6 +220,9 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+@@ -262,6 +262,9 @@
+ 		setFooter(_factory: unknown): void {
  			// Custom footer not supported in RPC mode - requires TUI access
  		},
- 
++
 +		setSidebar(): boolean { return false; },
 +		scrollToSessionEntry(): boolean { return false; },
-+
+ 
  		setHeader(_factory: unknown): void {
  			// Custom header not supported in RPC mode - requires TUI access
- 		},
-diff --git a/packages/tui/src/components/stack.ts b/packages/tui/src/components/stack.ts
-index 68bde03..b62c2db 100644
 --- a/packages/tui/src/components/stack.ts
 +++ b/packages/tui/src/components/stack.ts
-@@ -3,6 +3,7 @@ import { type Component, Container } from "../tui.ts";
+@@ -3,6 +3,7 @@
  
  export interface StackEntryOptions {
  	basis?: number | "auto";
@@ -321,7 +309,7 @@ index 68bde03..b62c2db 100644
  	grow?: number;
  	shrink?: number;
  	minSize?: number;
-@@ -50,6 +51,7 @@ export abstract class Stack extends Container {
+@@ -50,6 +51,7 @@
  		this.entries.push({
  			component,
  			...(options.basis === undefined ? {} : { basis: options.basis }),
@@ -329,22 +317,18 @@ index 68bde03..b62c2db 100644
  			...(options.grow === undefined ? {} : { grow: normalizeSize(options.grow, 0) }),
  			...(options.shrink === undefined ? {} : { shrink: normalizeSize(options.shrink, 1) }),
  			...(options.minSize === undefined ? {} : { minSize: normalizeSize(options.minSize, 0) }),
-@@ -83,7 +85,9 @@ export function visibleStackEntries(
- 	entries: readonly StackLayoutEntry[],
- 	viewport: LayoutViewport,
- ): StackLayoutEntry[] {
--	return entries.filter((entry) => entry.visible?.(viewport) ?? true);
-+	return entries.filter((entry) => entry.visible?.(viewport) ?? true).map((entry) =>
-+		entry.basisForViewport ? { ...entry, basis: normalizeSize(entry.basisForViewport(viewport), 0) } : entry,
-+	);
+@@ -87,7 +89,7 @@
+ 	const visible: StackLayoutEntry[] = [];
+ 	for (let index = 0; index < entries.length; index++) {
+ 		const entry = entries[index]!;
+-		if (entry.visible?.(viewport) ?? true) visible.push(entry);
++		if (entry.visible?.(viewport) ?? true) visible.push(entry.basisForViewport ? { ...entry, basis: normalizeSize(entry.basisForViewport(viewport), 0) } : entry);
+ 	}
+ 	return visible;
  }
- 
- function clampSize(size: number, entry: StackLayoutEntry): number {
-diff --git a/packages/tui/src/layout-node.ts b/packages/tui/src/layout-node.ts
-index a3c06b2..dc3376b 100644
 --- a/packages/tui/src/layout-node.ts
 +++ b/packages/tui/src/layout-node.ts
-@@ -10,6 +10,7 @@ export interface LayoutViewport {
+@@ -10,6 +10,7 @@
  export interface StackLayoutEntry {
  	component: Component;
  	basis?: number | "auto";
@@ -352,11 +336,9 @@ index a3c06b2..dc3376b 100644
  	grow?: number;
  	shrink?: number;
  	minSize?: number;
-diff --git a/packages/tui/src/tui-alt-screen.ts b/packages/tui/src/tui-alt-screen.ts
-index d4c12a4..7999e84 100644
 --- a/packages/tui/src/tui-alt-screen.ts
 +++ b/packages/tui/src/tui-alt-screen.ts
-@@ -247,6 +247,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
+@@ -293,6 +293,7 @@
  	};
  	private readonly wheelScroll: WheelScrollAccelerator;
  	private readonly mouseEnabled: boolean;
@@ -364,7 +346,7 @@ index d4c12a4..7999e84 100644
  	private readonly searchMatchStyle: (text: string) => string;
  	private readonly searchCurrentMatchStyle: (text: string) => string;
  	private readonly searchNavigationButtonStyle: (text: string, hovered: boolean) => string;
-@@ -392,6 +393,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
+@@ -516,6 +517,7 @@
  	}
  
  	protected override beforeTerminalStop(_options: TuiStopOptions): void {
@@ -372,7 +354,7 @@ index d4c12a4..7999e84 100644
  		this.closeSearch();
  		this.stopSelectionAutoScroll();
  		this.selectionPressActive = false;
-@@ -1052,6 +1054,59 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
+@@ -1280,6 +1282,59 @@
  		return true;
  	}
  
@@ -432,7 +414,7 @@ index d4c12a4..7999e84 100644
  	private handleScrollToEndIndicatorMouseEvent(event: SgrMouseEvent): boolean {
  		const prompt = this.scrollToLastPromptIndicatorRect;
  		if (
-@@ -1518,8 +1573,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
+@@ -1774,8 +1829,7 @@
  		return true;
  	}
  
