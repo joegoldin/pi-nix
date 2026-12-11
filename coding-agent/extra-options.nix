@@ -1502,6 +1502,15 @@ in
       };
     };
 
+    boltCandidate = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = ''
+        Build the native Pi-Bolt candidate with this profile's pinned extensions.
+        This is an isolated build target, not the installed launcher.
+      '';
+    };
+
     installedPackage = lib.mkOption {
       type = lib.types.package;
       internal = true;
@@ -1980,6 +1989,13 @@ in
     autoMode.permissionSystem.configFile = if chainActive then permissionSystemSettings else null;
     sandbox.profile = if sandbox.enable then sandboxProfile else null;
     installedPackage = sandboxedPackage;
+    boltCandidate = self.packages.${system}.coding-agent-bolt.withExtensions {
+      packages = cfg.settings.packages or [ ];
+      extensions =
+        cfg.extensions
+        ++ lib.optional statusline.enable (toString statusline.extension)
+        ++ (cfg.settings.extensions or [ ]);
+    };
 
     environment = lib.mkIf (extraEnv != { }) extraEnv;
 

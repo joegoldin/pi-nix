@@ -17,9 +17,10 @@ pkgs.writeShellApplication {
       trap 'rm -rf "$tmpdir"' EXIT
 
       rev=$(jq -r .rev VERSION.json)
+      bolt_tag=$(jq -er .boltTag VERSION.json)
       expected_hash=$(jq -r .hash VERSION.json)
       source=$(nix store prefetch-file --json --unpack \
-        "https://github.com/earendil-works/pi/archive/refs/tags/$rev.tar.gz")
+        "https://github.com/opensec-git/Pi-Bolt/archive/refs/tags/$bolt_tag.tar.gz")
       [[ "$(jq -r .hash <<< "$source")" == "$expected_hash" ]]
       src=$(jq -r .storePath <<< "$source")
 

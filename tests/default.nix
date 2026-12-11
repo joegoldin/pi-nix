@@ -12,6 +12,7 @@ in
 {
   smoke = import ./smoke-test.nix args;
   builders = import ./lib-test.nix args;
+  bolt-profile = import ./bolt-profile.nix args;
   extensions = import ./extensions-test.nix args;
   web-access = import ./web-access-test.nix args;
   mcp-adapter = import ./mcp-adapter-test.nix args;

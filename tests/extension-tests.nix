@@ -26,9 +26,10 @@ let
       pin = lib.importJSON ../VERSION.json;
     in
     pkgs.fetchFromGitHub {
-      owner = "earendil-works";
-      repo = "pi";
-      inherit (pin) rev hash;
+      owner = "opensec-git";
+      repo = "Pi-Bolt";
+      rev = pin.boltTag;
+      inherit (pin) hash;
     };
 
   piModules = "${self.packages.${system}.coding-agent-bun}/lib/node_modules";
