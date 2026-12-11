@@ -21,7 +21,7 @@ assert(!providers.some((provider) => provider.id === "openai-codex"), "Legacy Co
 assert(!getBuiltinProviders().includes("openai-codex"), "Legacy Codex must not appear in the static model catalog");
 assert.deepEqual(getAllBuiltinModels("openai-codex"), []);
 assert.equal(providers.find((provider) => provider.id === "openai")?.auth?.oauth?.loginLabel, "Sign in with ChatGPT");
-const openaiModel = getBuiltinModel("openai", "gpt-6.2-astra");
+const openaiModel = getBuiltinModel("openai", "gpt-6.3-astra");
 assert.ok(openaiModel, "The native OpenAI model remains available");
 
 const { convertResponsesMessages } = await import(

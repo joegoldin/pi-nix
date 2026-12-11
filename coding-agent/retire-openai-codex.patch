@@ -128,23 +128,7 @@
  		googleAiUltra: async (client) =>
 --- a/packages/ai/src/types.ts
 +++ b/packages/ai/src/types.ts
-@@ -6,7 +6,6 @@
- import type { GoogleInteractionsOptions } from "./api/google-interactions.ts";
- import type { GoogleVertexOptions } from "./api/google-vertex.ts";
- import type { MistralOptions } from "./api/mistral-conversations.ts";
--import type { OpenAICodexResponsesOptions } from "./api/openai-codex-responses.ts";
- import type { OpenAICompletionsOptions } from "./api/openai-completions.ts";
- import type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
- import type { PiMessagesOptions } from "./api/pi-messages.ts";
-@@ -69,7 +68,6 @@
- 	| "mistral-conversations"
- 	| "openai-responses"
- 	| "azure-openai-responses"
--	| "openai-codex-responses"
- 	| "anthropic-messages"
- 	| "bedrock-converse-stream"
- 	| "google-generative-ai"
-@@ -101,7 +99,6 @@
+@@ -101,7 +101,6 @@
  	| "google-vertex"
  	| "openai"
  	| "azure"
@@ -152,22 +136,6 @@
  	| "radius"
  	| "typesafe"
  	| "nvidia"
-@@ -321,7 +318,6 @@
- 	"anthropic-messages": AnthropicOptions;
- 	"openai-completions": OpenAICompletionsOptions;
- 	"openai-responses": OpenAIResponsesOptions;
--	"openai-codex-responses": OpenAICodexResponsesOptions;
- 	"azure-openai-responses": AzureOpenAIResponsesOptions;
- 	"google-generative-ai": GoogleOptions;
- 	"google-vertex": GoogleVertexOptions;
-@@ -943,7 +939,6 @@
- 	/** Compatibility overrides for OpenAI-compatible APIs. If not set, auto-detected from baseUrl. */
- 	compat?: TApi extends "openai-completions"
- 		? OpenAICompletionsCompat
--		: TApi extends "openai-responses" | "azure-openai-responses" | "openai-codex-responses"
- 			? OpenAIResponsesCompat
- 			: TApi extends "anthropic-messages"
- 				? AnthropicMessagesCompat
 --- a/packages/coding-agent/src/core/model-resolver.ts
 +++ b/packages/coding-agent/src/core/model-resolver.ts
 @@ -16,7 +16,6 @@
@@ -175,7 +143,7 @@
  	openai: "gpt-6.2-sol",
  	azure: "gpt-6.2-sol",
 -	"openai-codex": "gpt-6.2-sol",
- 	radius: "balanced",
+ 	radius: "deepseek-v4.1-flash",
  	nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b",
  	deepseek: "deepseek-v4-pro",
 --- a/packages/coding-agent/src/cli/args.ts

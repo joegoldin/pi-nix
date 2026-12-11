@@ -3,6 +3,9 @@
   lib,
   runCommand,
   bun2nix,
+  bolt,
+  jq,
+  patchelf,
   bun,
   nodejs,
   callPackage,
@@ -26,6 +29,10 @@ let
   workspacePackages = stdenv.mkDerivation {
     pname = "pi-coding-agent-bun-workspace";
     inherit src version bunInstallFlags;
+    outputs = [
+      "out"
+      "compileKit"
+    ];
 
     nativeBuildInputs = [
       bun2nix.hook
@@ -71,6 +78,23 @@ let
     '';
 
     preBuild = ''
+          ${lib.optionalString stdenv.hostPlatform.isLinux ''
+            # Biome's npm launcher can return success with empty stdout when the
+            # vendor ELF interpreter is missing. Run the locked binary on NixOS.
+            cp "node_modules/@biomejs/cli-linux-${
+              if stdenv.hostPlatform.isAarch64 then "arm64" else "x64"
+            }/biome" "$TMPDIR/biome"
+            chmod u+w "$TMPDIR/biome"
+            ${lib.getExe patchelf} --set-interpreter ${stdenv.cc.bintools.dynamicLinker} --set-rpath ${stdenv.cc.cc.lib}/lib "$TMPDIR/biome"
+            export BIOME_BINARY="$TMPDIR/biome"
+            "$BIOME_BINARY" --version
+          ''}
+          # npm hoists the TUI's marked, but Bun hoists the newer desktop app copy.
+          # Bind this tokenizer's peer to the parser that actually invokes it.
+          tokenizer=$(realpath node_modules/marked-cjk-friendly)
+          mkdir -p "$tokenizer/node_modules"
+          ln -s "$(realpath packages/tui/node_modules/marked)" "$tokenizer/node_modules/marked"
+
           find packages -name "package.json" -exec sed -i \
             -e 's/--watch --preserveWatchOutput//g' \
             {} \;
@@ -91,6 +115,8 @@ let
           done
 
           cp ${../ai/models.generated.ts} packages/ai/src/models.generated.ts
+          # Bolt includes a catalog: replace its data rather than retaining retired providers.
+          rm -rf packages/ai/src/providers/data
           cp -R ${../ai/providers}/. packages/ai/src/providers/
 
           substituteInPlace packages/ai/package.json \
@@ -131,6 +157,14 @@ let
 
     installPhase = ''
       runHook preInstall
+      # Reuse the attested compiler settings and training profile, never the stock JS tree.
+      recipe="pi-bolt-kit-${bolt.platform}"
+      tar -xzf ${bolt.recipeKit} "$recipe/profile" "$recipe/kit.json"
+      ${lib.getExe jq} -e --arg pi ${version} --arg bolt ${bolt.boltVersion} \
+        '.pi == $pi and .piBolt == $bolt' "$recipe/kit.json" >/dev/null
+      bun scripts/make-kit.mjs --bun ${lib.getExe bun} --pi "$PWD" \
+        --agent "$PWD/packages/coding-agent" --record "$recipe/kit.json" \
+        --profile "$recipe/profile" --platform ${bolt.platform} --version ${bolt.boltVersion} --out "$compileKit"
       ${builtins.readFile ./pack.sh}
       runHook postInstall
     '';

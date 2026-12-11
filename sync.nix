@@ -25,6 +25,8 @@ pkgs.writeShellApplication {
   text = # bash
     ''
       set -euo pipefail
+      # Regenerate the workspace, never a user-configured global npm prefix.
+      export npm_config_global=false NPM_CONFIG_GLOBAL=false
 
       tmpdir=$(mktemp -d)
       trap 'rm -rf "$tmpdir"' EXIT

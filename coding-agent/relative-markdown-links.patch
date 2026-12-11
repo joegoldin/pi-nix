@@ -1,6 +1,6 @@
 --- a/packages/tui/src/components/markdown.ts
 +++ b/packages/tui/src/components/markdown.ts
-@@ -1378,6 +1378,8 @@
+@@ -1382,6 +1382,8 @@
  	heading: (text: string) => string;
  	link: (text: string) => string;
  	linkUrl: (text: string) => string;
@@ -9,18 +9,21 @@
  	code: (text: string) => string;
  	codeBlock: (text: string) => string;
  	codeBlockBorder: (text: string) => string;
-@@ -2580,7 +2582,7 @@
+@@ -2584,7 +2586,10 @@
  					// the printed URL opens (in fullscreen mode, through TuiAltScreen's openUrl). Any other link is not: a click
  					// on a relative path or another scheme (an app's handler, a target `open` reads as an option) could run a
  					// program.
 -					const target = hyperlinks ? localFileLinkTarget(token.href) : undefined;
-+					const target = hyperlinks ? localFileLinkTarget(this.theme.resolveLink?.(token.href) ?? token.href) : undefined;
++					const href = this.theme.resolveLink?.(token.href) ?? token.href;
++					// Pass existing terminal destinations through without making Pi open them.
++					const terminalLink = /^(?:file:\/\/[^/]+\/|#|\/\/)/i.test(href) && !/[\p{Cc}\p{Cf}]/u.test(href);
++					const target = hyperlinks ? localFileLinkTarget(href) ?? (terminalLink ? href : undefined) : undefined;
  					result += (target === undefined ? shown : hyperlink(shown, target)) + stylePrefix;
  					break;
  				}
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -763,6 +763,7 @@
+@@ -766,6 +766,7 @@
  	private hideThinkingBlock = false;
  	private outputPad = 1;
  	private markdownTheme?: MarkdownTheme;
@@ -28,7 +31,7 @@
  	private readonly mermaidMarkdownTransformer: MarkdownTransformer = createMermaidMarkdownTransformer({
  		getMode: () => this.settingsManager.getMermaidRenderingMode(),
  		theme,
-@@ -1812,10 +1813,12 @@
+@@ -1859,10 +1860,12 @@
  	}
  
  	private getMarkdownThemeWithSettings(): MarkdownTheme {
@@ -53,7 +56,7 @@
  import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
  import {
  	backgroundAnsi,
-@@ -1218,8 +1220,32 @@
+@@ -1247,8 +1249,32 @@
  
  const shadeCodeBlock = (text: string) => theme.bg("mdCodeBlockBg", text);
  

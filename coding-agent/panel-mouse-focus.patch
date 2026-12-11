@@ -9,7 +9,7 @@
  }
  
  /** Options for {@link OverlayHandle.unfocus}. */
-@@ -1894,6 +1896,16 @@
+@@ -1892,6 +1894,16 @@
  					}
  				: { hit: true };
  		}

@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -3478,7 +3478,7 @@
+@@ -3525,7 +3525,7 @@
  		const component = top?.component ?? this.editor;
  		this.editorContainer.clear();
  		this.editorContainer.addChild(component);
@@ -11,7 +11,7 @@
  	}
 --- a/packages/tui/src/tui.ts
 +++ b/packages/tui/src/tui.ts
-@@ -1373,7 +1373,7 @@
+@@ -1371,7 +1371,7 @@
  	setShowHardwareCursor(enabled: boolean): void;
  	getClearOnShrink(): boolean;
  	setClearOnShrink(enabled: boolean): void;
@@ -20,7 +20,7 @@
  	showOverlay(component: Component, options?: OverlayOptions): OverlayHandle;
  	hideOverlay(): void;
  	hasOverlay(): boolean;
-@@ -1581,7 +1581,16 @@
+@@ -1579,7 +1579,16 @@
  		return this.focusedComponent;
  	}
  

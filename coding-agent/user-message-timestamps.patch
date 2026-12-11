@@ -72,7 +72,7 @@
  
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -4693,6 +4693,7 @@
+@@ -4745,6 +4745,7 @@
  									options?.markdownTransformers ?? this.getMarkdownTransformers(),
  									options?.messageId,
  									options?.timestamp,
@@ -80,11 +80,3 @@
  								),
  						);
  					const skillBlock = parseSkillBlock(textContent);
-@@ -4705,6 +4706,7 @@
- 								options?.markdownTransformers ?? this.getMarkdownTransformers(),
- 								options?.messageId,
- 								options?.timestamp,
-+								message.timestamp,
- 							);
- 							component.setExpanded(this.toolOutputExpanded);
- 							return component;

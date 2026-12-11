@@ -1,0 +1,93 @@
+--- a/packages/coding-agent/src/modes/interactive/components/assistant-message.ts
++++ b/packages/coding-agent/src/modes/interactive/components/assistant-message.ts
+@@ -140,6 +140,7 @@
+ 	| { kind: "spacer" }
+ 	| { kind: "text"; text: string }
+ 	| { kind: "thinking"; runIndex: number; hidden: boolean; text: string }
++	| { kind: "thinkingTitles"; text: string }
+ 	| { kind: "toolCalls"; present: boolean }
+ 	| { kind: "error"; text: string };
+ 
+@@ -150,6 +151,19 @@
+ 	/** The text, thinking and error rows (buildContent()); `contentContainer` for extensions. */
+ 	private content: Container;
+ 	private hideThinkingBlock: boolean;
++	private hiddenThinkingKey = "";
++
++	private hiddenThinking(message: AssistantMessage): true | readonly number[] | undefined {
++		const key = Symbol.for("pi-custom.hideThinking");
++		return (globalThis as Record<symbol, ((m: AssistantMessage) => true | readonly number[] | undefined) | undefined>)[key]?.(message);
++	}
++
++	private refreshHiddenThinking(): void {
++		if (!this.lastMessage) return;
++		const hidden = this.hiddenThinking(this.lastMessage);
++		const key = hidden === true ? "all" : hidden?.join(",") ?? "";
++		if (this.hiddenThinkingKey !== key) this.buildContent(this.lastMessage);
++	}
+ 	private markdownTheme: MarkdownTheme;
+ 	private hiddenThinkingLabel: string;
+ 	private outputPad: number;
+@@ -345,6 +359,7 @@
+ 	}
+ 
+ 	override renderShared(width: number): string[] {
++		this.refreshHiddenThinking();
+ 		const compacted = this.compacted;
+ 		if (compacted !== undefined) {
+ 			if (compacted.width === width) {
+@@ -376,6 +391,7 @@
+ 	 * changed from the first line the children's lines changed from (and the line that was last before).
+ 	 */
+ 	renderLive(width: number): LiveLines {
++		this.refreshHiddenThinking();
+ 		const compacted = this.compacted;
+ 		if (compacted !== undefined) {
+ 			if (compacted.width === width) {
+@@ -575,6 +591,8 @@
+ 	 */
+ 	private planContent(message: AssistantMessage): ContentPart[] {
+ 		const parts: ContentPart[] = [];
++		const suppressed = this.hiddenThinking(message);
++		this.hiddenThinkingKey = suppressed === true ? "all" : suppressed?.join(",") ?? "";
+ 		const content = message.content;
+ 		// Each text and thinking block trimmed (BlockText).
+ 		this.followTexts(message);
+@@ -608,6 +626,7 @@
+ 					if (content[i].type !== "thinking") {
+ 						break;
+ 					}
++					if (suppressed === true || suppressed?.includes(i)) continue;
+ 					const thinking = this.blockTexts[i]?.trim();
+ 					if (thinking?.visible) {
+ 						thinkingBlocks.push(thinking.trimmed);
+@@ -620,6 +639,12 @@
+ 				}
+ 
+ 				const runIndex = thinkingRunIndex++;
++				const lines = thinkingBlocks.flatMap(block => block.split("\n")).map(line => line.trim()).filter(Boolean);
++				if (lines.every(line => /^\*\*[^*]+\*\*$/.test(line))) {
++					addVisiblePart({ kind: "thinkingTitles", text: lines.map(line => `∴ ${line.slice(2, -2)}`).join("\n") });
++					needsSpacer = true;
++					continue;
++				}
+ 				const hidden = this.visibilityOverrides?.get(runIndex) ?? this.hideThinkingBlock;
+ 				// A hidden run with an empty label renders nothing, including no spacing.
+ 				if (hidden && !this.hiddenThinkingLabel.trim()) {
+@@ -669,6 +694,7 @@
+ 		for (const part of parts) {
+ 			if (part.kind === "thinking") key += `|thinking:${part.runIndex}:${part.hidden}`;
+ 			else if (part.kind === "toolCalls") key += `|toolCalls:${part.present}`;
++			else if (part.kind === "thinkingTitles") key += `|titles:${part.text}`;
+ 			else if (part.kind === "error") key += `|error:${part.text}`;
+ 			else key += `|${part.kind}`;
+ 		}
+@@ -726,6 +752,8 @@
+ 							}),
+ 					)),
+ 				);
++			} else if (part.kind === "thinkingTitles") {
++				this.content.addChild(new Text(theme.italic(theme.fg("thinkingText", part.text)), this.outputPad, 0));
+ 			} else if (part.kind === "thinking") {
+ 				const { runIndex, hidden, text: thinkingText } = part;
+ 				const thinkingComponent = hidden

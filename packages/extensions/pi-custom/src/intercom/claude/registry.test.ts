@@ -108,7 +108,7 @@ describe("procStart", () => {
 
 	it("ignores the caller's time zone", () => {
 		const local = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)], {
-			env: { ...process.env, LC_ALL: "C", TZ: "Pacific/Kiritimati" },
+			env: { ...process.env, LC_ALL: "C", TZ: "KIR-14" },
 			encoding: "utf8",
 		}).trim();
 		expect(procStart(process.pid)).not.toBe(local);

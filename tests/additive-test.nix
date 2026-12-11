@@ -45,15 +45,17 @@ let
   #   runtime-check.mjs checks model-selection and package-filter glob
   #   compatibility against the minimatch that Pi ships.
   #   scan.nix -- supply zizmor's missing system AWS-LC build dependency.
+  # Pi-Bolt 1.4.9: tag-based regeneration, 1.10.0 workspace locks, matching
+  # SDK/compile kit, NixOS formatter interpreter, and replacement model data.
   expected = {
-    "VERSION.json" = "a696002c1e35c97a7a9d4351c954a3bf6a0237d57b38535cd9572dba8462bc2c";
-    "coding-agent/bun.nix" = "49dab58a62309b5380b88534bd8f8b92f9da2c54e296f1c82a20996f3ff390d5";
+    "VERSION.json" = "16db497aa448036a452a0040f625d92ddcfbba483b8f0de52806f2b33d61855c";
+    "coding-agent/bun.nix" = "14ce584a49cd407363f878efcafe7df9c367c4056a08b7632ac5678cdcc38ecf";
     "coding-agent/options.nix" = "8e4d15055baf64dd62f7e5d724d1fd958eee1cbec2299f5a414a8d8fb001747a";
-    "coding-agent/package-bun.nix" = "658c5e5448f36273ac49e4eba53b6269c59f4b972a24075a01e3fafc4f13c571";
-    "coding-agent/package.nix" = "87e9dd8852a559c1030cf4fb749e88369741b4461ec93a84aadc650a1bff4fac";
-    "regenerate-models.nix" = "28a27aff5762b3cc3b5ac2bad0c5d7c71953be5121d5a0986430d2a2b44d8029";
+    "coding-agent/package-bun.nix" = "b6cc31d399507938693bac37f9057134ee3080123799f4e3479861496dc89589";
+    "coding-agent/package.nix" = "6453c734f510016f2c26fd5dba489238608d9cc224a6d640708df4d459fce589";
+    "regenerate-models.nix" = "62f6a40ac8c69fea08c019aba7f45c694b445ed7a6f217e50ce3289ff6841847";
     "scan.nix" = "f38a44631dd39dc4d4e2759760fa45909b5c50264b6b27b055d67d37a682d446";
-    "sync.nix" = "e615518e47b9b50d33397b139f009131cdba359a1cb066d5abac91aa78689ac3";
+    "sync.nix" = "91b3838fc03eccbed1ae139f82ea1c289a8dafdc5e57f3ac17505f0428834da5";
   };
 
   drifted = pkgs.lib.attrNames (

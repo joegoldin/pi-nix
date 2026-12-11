@@ -1,4 +1,10 @@
-# Pi-Bolt 1.4.1: security comparison with Bun Pi
+# Pi-Bolt release verification and security review
+
+## Current pin: 1.4.9
+
+Release commit `836911bcdeb8c22069b8ef4ad599363c189ed965` ships Pi 1.10.0. The new manifest passed Ed25519 verification with the previously verified release key. The JIT executable archive, compiler kit, and runtime for each of `darwin-arm64`, `linux-arm64`, and `linux-x64` matched the signed manifest and passed GitHub attestation verification restricted to the release workflow, this tag, and this source commit. These checks establish provenance, not an independent security review of changes since 1.4.1.
+
+## Historical review: 1.4.1
 
 Scope: `opensec-git/Pi-Bolt` at `6fdcb5d915c7a158d1d489dbcdf663965b5a32d0` (tag `bolt-v1.4.1`). Its upstream Pi ancestor is `1a6ac0bd5f435e21e35f1f9314ac24765664820d` (`v1.9.0`). The baseline for this branch is pi-nix `3c7362fc`, with patched Pi 1.7.0 on Nix Bun. This is a targeted source and provenance review, not a malware certificate or reproducible build.
 

@@ -40,15 +40,15 @@
  	"devDependencies": {
 --- a/apps/p4/package.json
 +++ b/apps/p4/package.json
-@@ -82,7 +82,7 @@
- 		"quickjs-wasi": "3.6.2",
+@@ -107,7 +107,7 @@
  		"react": "19.3.0",
  		"react-dom": "19.3.0",
+ 		"shiki": "4.4.3",
 -		"ws": "8.21.0"
 +		"ws": "8.23.1"
  	},
  	"devDependencies": {
- 		"@earendil-works/pi-telemetry": "1.9.0"
+ 		"@earendil-works/pi-telemetry": "1.10.0",
 --- a/packages/chord/package.json
 +++ b/packages/chord/package.json
 @@ -197,6 +197,6 @@

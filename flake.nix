@@ -98,6 +98,7 @@
               ./coding-agent/selection-copy.patch
               ./coding-agent/shell-card-frame.patch
               ./coding-agent/transcript-result.patch
+              ./coding-agent/thinking-display.patch
               ./coding-agent/chat-projection.patch
               ./coding-agent/startup-animation.patch
               ./coding-agent/runtime-dependencies.patch
@@ -154,9 +155,10 @@
             };
             coding-agent-bun = bunPkgs.callPackage ./coding-agent/package-bun.nix {
               inherit src version patch;
+              bolt = coding-agent-bolt;
             };
 
-            coding-agent-bolt = pkgs.callPackage ./coding-agent/bolt-release.nix { };
+            coding-agent-bolt = pkgs.callPackage ./coding-agent/bolt-release.nix { sdk = coding-agent-bun; };
 
             docs-md =
               let

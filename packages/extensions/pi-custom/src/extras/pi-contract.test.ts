@@ -121,10 +121,14 @@ describeAgainstPi("the tool rows pi-custom folds", () => {
 		expect(source).toContain("getToolsExpanded(): boolean;");
 	});
 
-	it("vanish entirely when a self-rendered row draws nothing", () => {
-		expect(read("modes/interactive/components/tool-execution.ts")).toContain(
-			"if (contentLines.length === 0 && this.imageComponents.length === 0) {",
-		);
+	it("vanish entirely when a self-rendered row draws nothing", async () => {
+		const load = (name: string) => import(new URL(`./modes/interactive/${name}.js`, import.meta.resolve("@earendil-works/pi-coding-agent")).href);
+		const { initTheme } = await load("theme/theme"); initTheme("dark", false);
+		const { ToolExecutionComponent } = await load("components/tool-execution");
+		const row = new ToolExecutionComponent("folded", "folded-call", {}, {}, {
+			renderShell: "self", renderCall: () => ({ render: () => [], invalidate() {} }),
+		}, { requestRender() {} }, "/repo");
+		expect(row.render(40)).toEqual([]);
 	});
 
 	it("offer mouse events to the card before pi's own click-to-expand", () => {

@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -379,6 +379,8 @@
+@@ -386,6 +386,8 @@
  	setWorkingIndicator: () => {},
  	setHiddenThinkingLabel: () => {},
  	setWidget: () => {},
@@ -11,7 +11,7 @@
  	setTitle: () => {},
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -227,6 +227,13 @@
+@@ -232,6 +232,13 @@
  		options?: ExtensionWidgetOptions,
  	): void;
  
@@ -91,7 +91,7 @@
  	};
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -171,7 +171,7 @@
+@@ -172,7 +172,7 @@
  import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
  import { onUnhandledRejection } from "../uncaught-errors.ts";
  import { reportBug } from "./bug-report.ts";
@@ -100,7 +100,7 @@
  import { ArminComponent } from "./components/armin.ts";
  import { AssistantMessageComponent } from "./components/assistant-message.ts";
  import { BashExecutionComponent } from "./components/bash-execution.ts";
-@@ -688,6 +688,10 @@
+@@ -691,6 +691,10 @@
  	private mainScreenRenderState: TuiMainScreenRenderState | undefined;
  	private loadedResourcesContainer: Container;
  	private chatContainer: TranscriptContainer;
@@ -111,7 +111,7 @@
  	private documentContainer: Container;
  	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
  	private fullscreenLayoutRoot: Component | undefined;
-@@ -1203,6 +1207,7 @@
+@@ -1210,6 +1214,7 @@
  					scrollbarTrackStyle: (text) => theme.fg("scrollbarTrack", text),
  					scrollbarThumbStyle: (text) => theme.fg("scrollbarThumb", text),
  				});
@@ -119,7 +119,7 @@
  				this.transcriptScrollView = viewport.transcript;
  				this.transcriptScrollView.estimatedPrefixHeight = () => this.chatContainer.estimatedPrefixHeight;
  				this.fullscreenLayoutRoot = viewport.root;
-@@ -1264,6 +1269,9 @@
+@@ -1307,6 +1312,9 @@
  			nextUi.restoreRenderState(this.mainScreenRenderState);
  		}
  		this.renderer = nextUi;
@@ -129,7 +129,7 @@
  		this.options.tuiMode = mode;
  		this.mountInteractiveTui(nextUi, components);
  		nextUi.invalidate();
-@@ -2491,7 +2499,7 @@
+@@ -2538,7 +2546,7 @@
  						return { cancelled: true };
  					}
  
@@ -138,7 +138,7 @@
  					this.renderInitialMessages();
  					if (result.editorText && !this.editor.getText().trim()) {
  						this.editor.setText(result.editorText);
-@@ -2735,7 +2743,7 @@
+@@ -2782,7 +2790,7 @@
  
  	private renderCurrentSessionState(): void {
  		this.loadedResourcesContainer.clear();
@@ -147,7 +147,7 @@
  		this.pendingMessagesContainer.clear();
  		this.pendingBashComponents = [];
  		this.compactionQueuedMessages = [];
-@@ -3001,6 +3009,36 @@
+@@ -3048,6 +3056,36 @@
  	/**
  	 * Set an extension widget (string array or custom component).
  	 */
@@ -184,7 +184,7 @@
  	private setExtensionWidget(
  		key: string,
  		content: string[] | ((tui: TUI, thm: Theme) => Component & { dispose?(): void }) | undefined,
-@@ -3050,6 +3088,9 @@
+@@ -3097,6 +3135,9 @@
  		for (const widget of this.extensionWidgetsBelow.values()) {
  			widget.dispose?.();
  		}
@@ -194,7 +194,7 @@
  		this.extensionWidgetsAbove.clear();
  		this.extensionWidgetsBelow.clear();
  		this.renderWidgets();
-@@ -3356,6 +3397,8 @@
+@@ -3403,6 +3444,8 @@
  			setWorkingIndicator: (options) => this.setWorkingIndicator(options),
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
@@ -203,7 +203,7 @@
  			setFooter: (factory) => this.setExtensionFooter(factory),
  			setHeader: (factory) => this.setExtensionHeader(factory),
  			setTitle: (title) => this.ui.terminal.setTitle(title),
-@@ -4206,7 +4249,7 @@
+@@ -4258,7 +4301,7 @@
  				} else if (event.entry.type === "compaction") {
  					const entries = this.sessionManager.buildContextEntries();
  					if (entries[0]?.id !== event.entry.id) break;
@@ -212,7 +212,7 @@
  					const branch = this.sessionManager.getBranch();
  					const compactionIndex = branch.findIndex((entry) => entry.id === event.entry.id);
  					const entriesAfterCompaction = new Set(branch.slice(compactionIndex + 1).map((entry) => entry.id));
-@@ -4295,6 +4338,7 @@
+@@ -4347,6 +4390,7 @@
  								this.chatContainer.addChild(component);
  								this.pendingTools.set(content.id, component);
  								changed = true;
@@ -220,7 +220,7 @@
  							} else {
  								const component = this.pendingTools.get(content.id);
  								// (It requests a render itself when the arguments changed.)
-@@ -4311,6 +4355,7 @@
+@@ -4363,6 +4407,7 @@
  				if (event.message.role === "user") break;
  				if (this.streamingComponent && event.message.role === "assistant") {
  					this.streamingMessage = event.message;
@@ -228,7 +228,7 @@
  					let errorMessage: string | undefined;
  					if (this.streamingMessage.stopReason === "aborted") {
  						const retryAttempt = this.session.retryAttempt;
-@@ -4380,6 +4425,7 @@
+@@ -4432,6 +4477,7 @@
  					component.setExpanded(this.toolOutputExpanded);
  					this.chatContainer.addChild(component);
  					this.pendingTools.set(event.toolCallId, component);
@@ -236,7 +236,7 @@
  				}
  				component.markExecutionStarted();
  				this.ui.requestRender();
-@@ -4476,7 +4522,7 @@
+@@ -4528,7 +4574,7 @@
  					if (entries[0]?.type !== "compaction") {
  						throw new Error("Completed compaction is missing from the session context");
  					}
@@ -245,7 +245,7 @@
  					// The latest compaction is prepended for model context; append it below at its chronological position.
  					this.renderSessionEntries(entries.slice(1));
  					this.addMessageToChat(
-@@ -4649,8 +4695,13 @@
+@@ -4701,8 +4747,13 @@
  		},
  	): void {
  		const addRow = (create: () => Component, defer = options?.defer) => {
@@ -261,7 +261,7 @@
  		};
  		switch (message.role) {
  			case "bashExecution": {
-@@ -4887,6 +4938,7 @@
+@@ -4938,6 +4989,7 @@
  								cwd,
  							);
  							component.setExpanded(this.toolOutputExpanded);
@@ -269,7 +269,7 @@
  							return component;
  						};
  						const error = restoredToolError(message, this.session.retryAttempt);
-@@ -5132,7 +5184,7 @@
+@@ -5183,7 +5235,7 @@
  	}
  
  	private rebuildChatFromMessages(): void {
@@ -278,7 +278,7 @@
  		this.renderSessionEntries(this.sessionManager.buildContextEntries());
  	}
  
-@@ -6737,7 +6789,7 @@
+@@ -6792,7 +6844,7 @@
  						}
  
  						// Update UI

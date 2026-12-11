@@ -163,7 +163,21 @@ let
           "--omit=dev"
           "--omit=peer"
         ]
-        ++ lib.optionals stdenv.hostPlatform.isDarwin [ "--backend=symlink" ];
+        ++ lib.optionals stdenv.hostPlatform.isDarwin [
+          # jiti resolves these packages from their real paths. A store symlink
+          # puts their hoisted dependencies outside the module search path.
+          (
+            if
+              builtins.elem pname [
+                "pi-web-access"
+                "pi-mcp-adapter"
+              ]
+            then
+              "--backend=copyfile"
+            else
+              "--backend=symlink"
+          )
+        ];
 
         # These packages' install scripts are build tooling (napi, node-gyp) we
         # never want to run; the prebuilt platform packages are already in the

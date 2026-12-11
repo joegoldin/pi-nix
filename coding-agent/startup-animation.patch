@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -850,6 +850,7 @@
+@@ -853,6 +853,7 @@
  
  	// Header container that holds the built-in or custom header
  	private headerContainer: Container;
@@ -8,7 +8,7 @@
  
  	// Built-in header (logo + keybinding hints + changelog)
  	private builtInHeader: Component | undefined = undefined;
-@@ -1237,6 +1238,7 @@
+@@ -1280,6 +1281,7 @@
  		const previousUi = this.renderer;
  		if (mode === previousUi.mode) return true;
  		if (previousUi.hasOverlayEntries) return false;
@@ -16,7 +16,7 @@
  
  		const components = [...previousUi.children];
  		const focus = previousUi.getFocusedComponent();
-@@ -1331,8 +1333,57 @@
+@@ -1374,8 +1376,61 @@
  		// An external SIGTSTP (kill -TSTP) restores the terminal like Ctrl+Z (#12272).
  		this.ui.setSuspendSignalHandler(() => this.handleCtrlZ());
  		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
@@ -33,6 +33,10 @@
 +
 +		// Flush the completed startup state before loading the remaining syntax grammars.
 +		this.ui.renderNow();
++		// The Pi to Radius morph plays once. It needs fullscreen mode, so other modes leave it for a later start.
++		if (RADIUS_INTRO_ENABLED && !this.settingsManager.getRadiusIntroShown() && this.playRadius()) {
++			this.settingsManager.setRadiusIntroShown();
++		}
 +		ttiTrace("startup.done");
 +		this.footerDataProvider.startGitWatcher();
 +		this.loadDeferredPromptTemplates();
@@ -76,21 +80,24 @@
  		this.programStatus.report();
  		this.programResume?.report();
  		this.ensurePngTranscoder();
-@@ -1376,12 +1427,7 @@
+@@ -1419,16 +1474,6 @@
  		// Initialize available provider count for footer display
  		await this.updateAvailableProviderCount();
  
 -		// Flush the completed startup state before loading the remaining syntax grammars.
 -		this.ui.renderNow();
+-		// The Pi to Radius morph plays once. It needs fullscreen mode, so other modes leave it for a later start.
+-		if (RADIUS_INTRO_ENABLED && !this.settingsManager.getRadiusIntroShown() && this.playRadius()) {
+-			this.settingsManager.setRadiusIntroShown();
+-		}
 -		ttiTrace("startup.done");
 -		this.footerDataProvider.startGitWatcher();
 -		this.loadDeferredPromptTemplates();
 -		this.startTranscriptMaintenance();
-+
  	}
  
  	/** Keep a viewport of scroll margin. A permanently visible scrollbar also needs enough rows for its minimum thumb. */
-@@ -3500,6 +3546,8 @@
+@@ -3547,6 +3592,8 @@
  	 * and dialogs opened from inside another dialog (for example a confirm from a custom component) work.
  	 */
  	private pushExtensionDialog(component: ExtensionDialogComponent, blocked?: BlockedStatus): void {
@@ -99,7 +106,7 @@
  		this.disposeActiveSelector();
  		this.extensionDialogs.push({ component, blocked });
  		this.showTopExtensionDialog();
-@@ -8415,6 +8463,7 @@
+@@ -8482,6 +8529,7 @@
  	}
  
  	stop(fullscreenExitOutput = this.settingsManager.getFullscreenExitOutput()): void {

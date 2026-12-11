@@ -1,6 +1,6 @@
 --- a/packages/ai/src/api/transform-messages.ts
 +++ b/packages/ai/src/api/transform-messages.ts
-@@ -221,6 +221,13 @@
+@@ -267,6 +267,13 @@
  
  	for (let i = 0; i < transformed.length; i++) {
  		const msg = transformed[i];
@@ -14,7 +14,7 @@
  		if (msg.role !== "assistant") continue;
  		if (msg.stopReason === "error" || msg.stopReason === "aborted") {
  			repaired ??= [];
-@@ -252,7 +259,10 @@
+@@ -298,7 +305,10 @@
  			const reply = transformed[end];
  			if (reply.role === "assistant" || reply.role === "user") break;
  			if (reply.role === "system") continue;
@@ -24,5 +24,5 @@
 +				answered.add(reply.toolCallId);
 +			}
  			repaired.push(reply);
- 			sources?.push(messages[end]);
+ 			sources?.push(messages[start + end]);
  		}

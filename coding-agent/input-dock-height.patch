@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -390,6 +390,7 @@
+@@ -397,6 +397,7 @@
  	pasteToEditor: () => {},
  	setEditorText: () => {},
  	getEditorText: () => "",
@@ -10,7 +10,7 @@
  	setEditorComponent: () => {},
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -292,6 +292,9 @@
+@@ -297,6 +297,9 @@
  	/** Get the current text from the core input editor. */
  	getEditorText(): string;
  
@@ -22,7 +22,7 @@
  
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -3417,6 +3417,14 @@
+@@ -3464,6 +3464,14 @@
  				this.ui.requestRender();
  			},
  			getEditorText: () => this.editor.getExpandedText?.() ?? this.editor.getText(),

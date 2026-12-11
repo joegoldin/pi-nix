@@ -11,7 +11,7 @@
  	{ name: "changelog", description: "Show changelog entries" },
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -7869,9 +7869,15 @@
+@@ -7924,9 +7924,15 @@
  				this.chatContainer.addChild(new Spacer(1));
  				this.chatContainer.addChild(new ThemedText(() => theme.fg("dim", `Session name: ${currentName}`), 1, 0));
  			} else {

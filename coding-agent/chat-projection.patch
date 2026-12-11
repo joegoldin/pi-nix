@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -381,6 +381,7 @@
+@@ -388,6 +388,7 @@
  	setWorkingIndicator: () => {},
  	setHiddenThinkingLabel: () => {},
  	setWidget: () => {},
@@ -8,7 +8,7 @@
  	setSidebar: () => false,
  	scrollToSessionEntry: () => false,
  	setFooter: () => {},
-@@ -961,6 +962,11 @@
+@@ -1049,6 +1050,11 @@
  				const normalizedKey = key.toLowerCase() as KeyId;
  
  				const builtInKeybinding = builtinKeybindings[normalizedKey];
@@ -22,7 +22,7 @@
  						`Extension shortcut '${key}' from ${shortcut.extensionPath} conflicts with built-in shortcut. Skipping.`,
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -239,6 +239,9 @@
+@@ -244,6 +244,9 @@
  	setSidebar(key: string, factory: ((tui: TUI, theme: Theme) => Component & { dispose?(): void }) | undefined,
  		options?: { width?: number; onVisibilityChange?: (visible: boolean) => void }): boolean;
  
@@ -32,7 +32,7 @@
  	/** Scroll to a rendered entry on the current branch, without changing editor focus. */
  	scrollToSessionEntry(entryId: string): boolean;
  
-@@ -1811,6 +1814,8 @@
+@@ -1841,6 +1844,8 @@
  	registerShortcut(
  		shortcut: KeyId,
  		options: {
@@ -41,7 +41,7 @@
  			description?: string;
  			handler: (ctx: ExtensionContext) => Promise<void> | void;
  		},
-@@ -2181,6 +2186,7 @@
+@@ -2233,6 +2238,7 @@
  }
  
  export interface ExtensionShortcut {
@@ -51,7 +51,7 @@
  	handler: (ctx: ExtensionContext) => Promise<void> | void;
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1270,7 +1270,7 @@
+@@ -1313,7 +1313,7 @@
  		}
  		this.renderer = nextUi;
  		const sidebar = this.extensionSidebar;
@@ -60,7 +60,7 @@
  			sidebar?.options?.width, sidebar?.options?.onVisibilityChange);
  		this.options.tuiMode = mode;
  		this.mountInteractiveTui(nextUi, components);
-@@ -3015,9 +3015,28 @@
+@@ -3062,9 +3062,28 @@
  		const component = factory?.(this.ui, theme);
  		this.extensionSidebar?.component.dispose?.();
  		this.extensionSidebar = component ? { key, component, options } : undefined;
@@ -90,7 +90,7 @@
  	}
  
  	private scrollToSessionEntry(id: string): boolean {
-@@ -3025,7 +3044,7 @@
+@@ -3072,7 +3091,7 @@
  		const entry = this.sessionManager.getBranch().find(entry => entry.id === id);
  		if (!entry || entry.type !== "message") return false;
  		this.chatContainer.completeNow();
@@ -99,7 +99,7 @@
  			? this.historyTools.get(entry.message.toolCallId) : this.messageComponents.get(entry.message);
  		if (!component || !this.renderer.scrollToComponent(component)) return false;
  		this.renderer.highlightComponent(component, 1400, text => theme.bg("searchMatchBg", text));
-@@ -3100,6 +3119,7 @@
+@@ -3147,6 +3166,7 @@
  	}
  
  	private resetExtensionUI(): void {
@@ -107,7 +107,7 @@
  		if (this.extensionDialogs.length > 0) {
  			for (const dialog of this.extensionDialogs) {
  				dialog.component.dispose?.();
-@@ -3140,6 +3160,13 @@
+@@ -3187,6 +3207,13 @@
  	 */
  	private renderWidgets(): void {
  		if (!this.widgetContainerAbove || !this.widgetContainerBelow) return;
@@ -121,7 +121,7 @@
  		this.renderWidgetContainer(this.widgetContainerAbove, this.extensionWidgetsAbove, true, true);
  		this.renderWidgetContainer(this.widgetContainerBelow, this.extensionWidgetsBelow, false, false);
  		this.ui.requestRender();
-@@ -3406,6 +3433,7 @@
+@@ -3453,6 +3480,7 @@
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
  			setSidebar: (key, factory, options) => this.setExtensionSidebar(key, factory, options),
@@ -139,3 +139,17 @@
  		setSidebar(): boolean { return false; },
  		scrollToSessionEntry(): boolean { return false; },
  
+--- a/packages/coding-agent/src/extensions/client-ui.ts
++++ b/packages/coding-agent/src/extensions/client-ui.ts
+@@ -12,6 +12,11 @@
+ 	return {
+ 		...dialogs,
+ 		onTerminalInput: () => () => {},
++		onEditorInput: () => () => {},
++		setSidebar: () => false,
++		setChatProjection: () => {},
++		scrollToSessionEntry: () => false,
++		getInputDockHeight: () => 0,
+ 		setStatus: () => {},
+ 		setWorkingMessage: () => {},
+ 		setWorkingVisible: () => {},

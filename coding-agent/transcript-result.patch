@@ -16,7 +16,7 @@
  	private markdownTransformers: readonly MarkdownTransformer[];
  	private lastMessage?: AssistantMessage;
  	private hasToolCalls = false;
-@@ -299,6 +302,36 @@
+@@ -301,6 +304,36 @@
  		if (this.lastMessage) {
  			this.updateContent(this.lastMessage);
  		}
@@ -53,7 +53,7 @@
  	}
  
  	setOutputPad(padding: number): void {
-@@ -674,12 +707,12 @@
+@@ -676,12 +709,12 @@
  			} else if (part.kind === "text") {
  				const text = part.text;
  				this.content.addChild(
@@ -68,7 +68,7 @@
  								transform: createMarkdownTransform(
  									"assistant",
  									() => this.isStreaming,
-@@ -689,7 +722,7 @@
+@@ -691,7 +724,7 @@
  								),
  								complete: !this.isStreaming,
  							}),
@@ -79,7 +79,7 @@
  				const { runIndex, hidden, text: thinkingText } = part;
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -3033,7 +3033,10 @@
+@@ -3080,7 +3080,10 @@
  	}
  
  	private clearChat(): void {
@@ -91,7 +91,7 @@
  		clearTranscriptForRebuild(this.renderer, this.chatContainer);
  		this.messageComponents = new WeakMap();
  		this.historyTools.clear();
-@@ -4741,6 +4744,18 @@
+@@ -4793,6 +4796,18 @@
  				break;
  			}
  			case "custom": {
@@ -126,7 +126,7 @@
  	cjkPunctuationRegex,
  	flattenLines,
  	INTERNED_LINE_LENGTH,
-@@ -1386,6 +1388,7 @@
+@@ -1390,6 +1392,7 @@
  	code: (text: string) => string;
  	codeBlock: (text: string) => string;
  	codeBlockBorder: (text: string) => string;
@@ -134,7 +134,7 @@
  	quote: (text: string) => string;
  	quoteBorder: (text: string) => string;
  	hr: (text: string) => string;
-@@ -1646,7 +1649,7 @@
+@@ -1650,7 +1653,7 @@
  		const leftMargin = " ".repeat(this.paddingX);
  		const rightMargin = " ".repeat(this.paddingX);
  		const bgFn = this.defaultTextStyle?.bgColor;
@@ -143,7 +143,7 @@
  		const add = (line: string) => {
  			if (isImageLine(line)) {
  				lines.push(line);
-@@ -1726,6 +1729,7 @@
+@@ -1730,6 +1733,7 @@
  		}
  		this.blockHighlightedCode = undefined;
  		this.knownHighlightedCode = undefined;
@@ -151,7 +151,7 @@
  		flattenLines(lines, flatFrom);
  		if (markdownCaching) {
  			renderedBlocks.set(token, {
-@@ -2128,11 +2132,20 @@
+@@ -2132,11 +2136,20 @@
  		const code: string[] = this.theme.highlightCode
  			? this.highlightCode(this.theme.highlightCode, token.text, token.lang)
  			: token.text.split("\n").map((codeLine: string) => this.theme.codeBlock(codeLine));
@@ -558,11 +558,11 @@
 +
 +	/** Hit-test the concatenated child output from the current render, without rendering again. */
 +	getRenderedChildAt(row: number, width: number): { component: Component; start: number; height: number } | undefined {
-+		const layout = this.childLines;
++		const layout = this.rendered;
 +		if (!layout || layout.width !== width || row < 0) return undefined;
 +		let start = 0;
-+		for (let index = 0; index < layout.parts.length; index++) {
-+			const height = layout.parts[index]!.length;
++		for (let index = 0; index < layout.heights.length; index++) {
++			const height = layout.heights[index]!;
 +			if (row < start + height) return { component: layout.children[index]!, start, height };
 +			start += height;
 +		}
@@ -570,7 +570,7 @@
  	}
  
  	addChild(component: Component): void {
-@@ -1367,6 +1380,7 @@
+@@ -1365,6 +1378,7 @@
  	children: Component[];
  	terminal: Terminal;
  	onDebug?: () => void;
@@ -578,7 +578,7 @@
  	readonly fullRedraws: number;
  	addChild(component: Component): void;
  	removeChild(component: Component): void;
-@@ -1428,6 +1442,7 @@
+@@ -1426,6 +1440,7 @@
  
  	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
  	public onDebug?: () => void;

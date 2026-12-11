@@ -9,7 +9,8 @@ const { Container, TuiAltScreen, Text, ScrollView, VStack } = await load("@earen
 const { renderLayoutFrame, getScrollViewBox } = await load("@earendil-works/pi-tui/dist/layout.js");
 const { initTheme, getMarkdownTheme } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
 initTheme("dark", false);
-const doc = new Container(), chat = new Container();
+const { TranscriptContainer } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/components/transcript-container.js");
+const doc = new Container(), chat = new TranscriptContainer();
 doc.addChild(new Text("HEADER", 0, 0)); doc.addChild(chat);
 const first = new Text("First message\n".repeat(10), 0, 0), target = new Text("Target message wraps as the terminal changes width. ".repeat(5), 0, 0);
 chat.addChild(first); chat.addChild(target); chat.addChild(new Text("Later message\n".repeat(60), 0, 0));
@@ -70,7 +71,7 @@ assert.equal(tui.scrollToComponent(new Text("not in this session", 0, 0)), false
 const user = { role: "user", content: "source", timestamp: 1 };
 const result = { role: "toolResult", toolCallId: "call", content: [], timestamp: 2 };
 const mode = Object.assign(Object.create(InteractiveMode.prototype), {
- renderer: tui, ui: tui, chatViewport: viewport,
+ renderer: tui, ui: tui, chatViewport: viewport, chatContainer: chat,
  messageComponents: new WeakMap([[user, target]]), historyTools: new Map([["call", target]]),
 });
 const entries = [{ id: "user", type: "message", message: user }, { id: "tool", type: "message", message: result }];

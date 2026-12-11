@@ -4,13 +4,14 @@
   fetchurl,
   nodejs,
   writeText,
+  writeShellScript,
   makeWrapper,
   jq,
   stdenv,
   patchelf,
   release,
   platform,
-  kitHash,
+  sdk,
   runtimeHash,
   fixDarwinIcu,
 }:
@@ -22,6 +23,20 @@ let
       inherit hash;
       url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${release.boltVersion}/pi-bolt-${kind}-${platform}.tar.gz";
     };
+  # Bun emits a new ELF from its release template, not from the patched
+  # interpreter of the running compiler. Fix it before Bolt's own startup check.
+  linuxCompiler = writeShellScript "pi-bolt-compile-linux" ''
+    set -eu
+    args=("$@")
+    "$PI_BOLT_NIX_BUN" "''${args[@]}"
+    for ((i=0; i+1<''${#args[@]}; i++)); do
+      if [[ "''${args[i]}" == --outfile ]]; then
+        ${lib.getExe patchelf} --set-interpreter ${stdenv.cc.bintools.dynamicLinker} \
+          --set-rpath ${stdenv.cc.cc.lib}/lib "''${args[i+1]}"
+        break
+      fi
+    done
+  '';
   settings = writeText "pi-bolt-build-settings.json" (
     builtins.toJSON {
       packages = lib.unique (map toString packages);
@@ -49,13 +64,16 @@ runCommand "pi-bolt-with-extensions-${release.version}"
     ${lib.optionalString stdenv.hostPlatform.isLinux ''
       chmod u+w "$runtime"
       patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} --set-rpath ${stdenv.cc.cc.lib}/lib "$runtime"
+      export PI_BOLT_NIX_BUN="$runtime"
+      runtime=${linuxCompiler}
     ''}
     # Bolt copies asset directory modes and removes its staging area on exit. Store
     # modes make those copies undeletable. Only the temporary build inputs are writable.
     cp -R ${release}/libexec/pi-bolt ./base
     chmod -R u+w ./base
-    tar -xzf ${archive "kit" kitHash}
-    if ! ./base/pi compile --kit "$PWD/pi-bolt-kit-${platform}" --runtime "$runtime" --out "$PWD/compiled" 2>&1 | tee compile.log; then
+    cp -R ${sdk.workspacePackages.compileKit} ./kit
+    chmod -R u+w ./kit
+    if ! ./base/pi compile --kit "$PWD/kit" --runtime "$runtime" --out "$PWD/compiled" 2>&1 | tee compile.log; then
       if test -f compiled.compile.log; then tail -80 compiled.compile.log >&2; fi
       exit 1
     fi
@@ -69,7 +87,8 @@ runCommand "pi-bolt-with-extensions-${release.version}"
       jq '.[] | select(.loaded != true or .failed != null)' "$TMPDIR/loaded.json" >&2
       exit 1
     }
-    mkdir -p "$out/share/pi-bolt"
+    mkdir -p "$out/share/pi-bolt" "$out/lib"
+    ln -s ${sdk}/lib/node_modules "$out/lib/node_modules"
     cp "$TMPDIR/loaded.json" "$out/share/pi-bolt/compiled-extensions.json"
     # The factories reference files at their original paths. Keep these paths
     # live even if Nix cannot scan through Bolt's serialized executable image.

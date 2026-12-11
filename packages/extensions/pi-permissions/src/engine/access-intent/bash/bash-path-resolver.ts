@@ -499,7 +499,10 @@ export class BashPathResolver {
     const externalPaths: BashExternalPath[] = [];
 
     for (const { token, base, effect, role } of candidates) {
-      const candidate = admittedByRole(role)
+      // After a directory change an explicit ./ path (including expanded $PWD)
+      // can be external even if the target does not exist or cannot be probed.
+      const explicitRelative = token.startsWith("./") && (base.kind === "unknown" || !!base.offset);
+      const candidate = admittedByRole(role) || explicitRelative
         ? token
         : classifyTokenAsPathCandidate(token);
       if (!candidate) {

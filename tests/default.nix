@@ -12,6 +12,7 @@ in
 {
   smoke = import ./smoke-test.nix args;
   builders = import ./lib-test.nix args;
+  bolt-rpc = import ./bolt-rpc.nix args;
   bolt-profile = import ./bolt-profile.nix args;
   extensions = import ./extensions-test.nix args;
   web-access = import ./web-access-test.nix args;
@@ -39,11 +40,13 @@ in
   intercom-smoke = import ./intercom-smoke-test.nix args;
   messaging-option = import ./messaging-option-test.nix args;
   prompt-fragment-inventory = import ./prompt-lint.nix args;
-  # The modules install the Bun build with pi-patches.nix on top; options-test
-  # only sees a stub, so apply the --replace-fail patterns to the real build.
-  pi-patches = import ../coding-agent/pi-patches.nix {
-    inherit (pkgs) lib;
-  } self.packages.${pkgs.stdenv.hostPlatform.system}.coding-agent-bun;
+  pi-patches = pkgs.runCommand "pi-thinking-display-test" { nativeBuildInputs = [ pkgs.bun ]; } ''
+    export HOME="$TMPDIR"
+    bun ${./thinking-display.mjs} ${
+      self.packages.${pkgs.stdenv.hostPlatform.system}.coding-agent-bun
+    }/lib/node_modules
+    touch "$out"
+  '';
 }
 // import ./extension-tests.nix args
 // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {

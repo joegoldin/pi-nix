@@ -12,29 +12,30 @@
   ripgrep,
   gitMinimal,
   openssh,
+  sdk,
   nodejs,
   libxcb,
 }:
 let
-  boltVersion = "1.4.1";
+  boltVersion = "1.4.9";
   targets = {
     aarch64-darwin = {
       platform = "darwin-arm64";
-      kitHash = "sha256-uU+xrPGCTzZEtVYO9ZomL0ZRPfhTJZhpWrWyFTtdg5A=";
-      runtimeHash = "sha256-LNApmFtarqjopsl1ksrFcvhhYK3+cNrkqiBw7+WcKRE=";
-      hash = "sha256-MqVTyVQvCtPfUN8LLmCZwghSvIIHBdY7tL5Pg8nRCzc=";
+      kitHash = "sha256-GJ8c33EHa0l09MYHIAtcOqEM4DDBWMujiL7s4duMD4E=";
+      runtimeHash = "sha256-E4uIAejf0P+b/VO9H7ba3HTLAB2X4tTAFVLptffIX5Y=";
+      hash = "sha256-Y9msy8saei6l16aPoCVfXwDxNMjBlGgLxE/MiTM4ieQ=";
     };
     x86_64-linux = {
       platform = "linux-x64";
-      kitHash = "sha256-caL8nfhwzLrEQzyPkNwv8CnD0uUu1uHuPtgAht7gIoY=";
-      runtimeHash = "sha256-mWxdOlEhYrK1B6viysmZzje+I5qmufSLhYaCiFgiB2Y=";
-      hash = "sha256-xVTMH/y0pjn0p8ShCdGEwC4ynncdLmZbgIertGRhh4g=";
+      kitHash = "sha256-A9IRKso3x4fYHDPRPEnw4teEV79py7JvgzH2c1Knpqs=";
+      runtimeHash = "sha256-vh3gdMCDwPoFl00p9Nntw6lUK7gQxeEQWSnWGMPcWMc=";
+      hash = "sha256-igIaJSxGVdmMfRwHd5N4yqk7xEIr6xXTrycEtwMGz8s=";
     };
     aarch64-linux = {
       platform = "linux-arm64";
-      kitHash = "sha256-NEFOZL4cA5YPL+SBsWmRhwqEWLIb4EBdRCIvjCXiJe0=";
-      runtimeHash = "sha256-OmmmSReQLMmj2qj1fMr4dErGIcZnc1RtBBUkhxqjF38=";
-      hash = "sha256-AtVXseMeRw80KKAEjwofp3FIcW9b5+yx/ZDdBjKSNhs=";
+      kitHash = "sha256-sV2z3OqgRkYIy1++PpM2TKph9aUkyE2f7Qsr1nJFrVI=";
+      runtimeHash = "sha256-yoCSdKehOvSo0lu9ePpMMLjIqYECzNcq1O1FRFWfUcs=";
+      hash = "sha256-J1huDE8proqE8fLm7DLOHel46yvCFNNqqtrcJIPxuz4=";
     };
   };
   target = targets.${stdenv.hostPlatform.system};
@@ -49,7 +50,7 @@ let
     '';
   release = stdenv.mkDerivation {
     pname = "pi-bolt-jit";
-    version = "1.9.0"; # Pi's CLI and RPC version, not Bolt's release version.
+    version = "1.10.0"; # Pi's CLI and RPC version, not Bolt's release version.
     src = fetchurl {
       url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${boltVersion}/${archive}";
       inherit (target) hash;
@@ -95,9 +96,14 @@ let
     '';
     passthru = {
       inherit boltVersion;
+      inherit (target) platform;
+      recipeKit = fetchurl {
+        url = "https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${boltVersion}/pi-bolt-kit-${target.platform}.tar.gz";
+        hash = target.kitHash;
+      };
       withExtensions = callPackage ./bolt-extensions.nix {
-        inherit release fixDarwinIcu;
-        inherit (target) platform kitHash runtimeHash;
+        inherit release fixDarwinIcu sdk;
+        inherit (target) platform runtimeHash;
       };
     };
     meta = {

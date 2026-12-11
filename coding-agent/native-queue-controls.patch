@@ -243,7 +243,7 @@
  	 * Returns follow-up messages to process after the agent would otherwise stop.
 --- a/packages/coding-agent/src/core/agent-session.ts
 +++ b/packages/coding-agent/src/core/agent-session.ts
-@@ -524,6 +524,8 @@
+@@ -526,6 +526,8 @@
  
  	/** Tracks pending steering messages for UI display. Removed when delivered. */
  	private _steeringMessages: string[] = [];
@@ -252,7 +252,7 @@
  	/** Tracks pending follow-up messages for UI display. Removed when delivered. */
  	private _followUpMessages: string[] = [];
  	/** Queued user messages whose images are normalized when they are delivered. */
-@@ -1364,18 +1366,21 @@
+@@ -1366,18 +1368,21 @@
  		// This ensures the UI sees the updated queue state
  		if (event.type === "message_start" && event.message.role === "user") {
  			this._overflowRecoveryAttempts = 0;
@@ -284,7 +284,7 @@
  				}
  			}
  			// Normalize queued images at delivery, before events and persistence see the message,
-@@ -1390,6 +1395,10 @@
+@@ -1392,6 +1397,10 @@
  
  	/** Emits an agent event to extensions first, then notifies public listeners: synchronously when no extension handles it. */
  	private _dispatchAgentEvent(event: AgentEvent): Promise<void> | undefined {
@@ -295,7 +295,7 @@
  		const extensionDispatch = this._emitExtensionEvent(event);
  		if (extensionDispatch) return extensionDispatch.then(() => this._finishAgentEvent(event));
  		this._finishAgentEvent(event);
-@@ -2169,12 +2178,16 @@
+@@ -2195,12 +2204,16 @@
  	 * starting another, and an abort requested meanwhile aborts the run as soon as it exists.
  	 * @param onStarted Called once the run's messages are prepared, before the first request.
  	 */
@@ -313,7 +313,7 @@
  		} catch (error) {
  			this._isAgentRunActive = false;
  			this._flushPendingBashMessages();
-@@ -2186,7 +2199,7 @@
+@@ -2212,7 +2225,7 @@
  		// have while idle. No run exists yet, so they cannot split a tool call from its result.
  		this._flushPendingBashMessages();
  		this._flushPendingCustomMessages();
@@ -322,7 +322,7 @@
  
  		// Compaction before the prompt may have scheduled a retry; the new prompt replaces it.
  		this._failedResponse = undefined;
-@@ -2832,6 +2845,7 @@
+@@ -2858,6 +2871,7 @@
  	 * @returns Object with steering and followUp arrays
  	 */
  	clearQueue(): { steering: string[]; followUp: string[] } {
@@ -330,7 +330,7 @@
  		const steering = [...this._steeringMessages];
  		const followUp = [...this._followUpMessages];
  		this._steeringMessages = [];
-@@ -2839,6 +2853,45 @@
+@@ -2865,6 +2879,45 @@
  		this.agent.clearAllQueues();
  		this._emitQueueUpdate();
  		return { steering, followUp };
@@ -395,7 +395,7 @@
  		defaultKeys: windowsKeybindings ? "alt+q" : "alt+up",
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1463,6 +1463,8 @@
+@@ -1510,6 +1510,8 @@
  					rawKeyHint("!", "to run bash"),
  					rawKeyHint("!!", "to run bash (no context)"),
  					hint("app.message.followUp", "to queue follow-up"),
@@ -404,7 +404,7 @@
  					hint("app.message.dequeue", "to edit all queued messages"),
  					hint("app.clipboard.pasteImage", "to paste files on macOS, images, or text"),
  					rawKeyHint("drop files", "to attach"),
-@@ -3751,6 +3753,8 @@
+@@ -3798,6 +3800,8 @@
  		// Set up handlers on defaultEditor - they use this.editor for text access
  		// so they work correctly regardless of which editor is active
  		this.defaultEditor.onEscape = () => {
@@ -413,7 +413,7 @@
  			if (this.session.isStreaming) {
  				this.restoreQueuedMessagesToEditor({ abort: true });
  			} else if (this.session.isBashRunning) {
-@@ -3797,6 +3801,8 @@
+@@ -3844,6 +3848,8 @@
  			() => void this.handleCopyCommand({ flashConfirmation: true, preferSelection: true }),
  		);
  		this.defaultEditor.onAction("app.message.followUp", () => this.handleFollowUp());
@@ -422,7 +422,7 @@
  		this.defaultEditor.onAction("app.message.dequeue", () => this.handleDequeue());
  		this.defaultEditor.onAction("app.session.new", () => this.handleClearCommand());
  		this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
-@@ -5354,6 +5360,42 @@
+@@ -5405,6 +5411,42 @@
  		}
  	}
  
@@ -465,7 +465,7 @@
  	private async handleFollowUp(): Promise<void> {
  		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
  		if (!text) return;
-@@ -5631,16 +5673,24 @@
+@@ -5682,16 +5724,24 @@
  		const { steering: steeringMessages, followUp: followUpMessages } = this.getAllQueuedMessages();
  		if (steeringMessages.length > 0 || followUpMessages.length > 0) {
  			this.pendingMessagesContainer.addChild(new Spacer(1));
@@ -493,7 +493,7 @@
  			this.pendingMessagesContainer.addChild(new TruncatedText(hintText, 1, 0));
  		}
  	}
-@@ -7947,6 +7997,8 @@
+@@ -8002,6 +8052,8 @@
  | \`${copyMessage}\` | Copy selection or last assistant message |
  | \`${followUp}\` | Queue follow-up message |
  | \`${dequeue}\` | Restore queued messages |

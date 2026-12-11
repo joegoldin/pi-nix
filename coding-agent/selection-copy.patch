@@ -1,6 +1,6 @@
 --- a/packages/tui/src/utils.ts
 +++ b/packages/tui/src/utils.ts
-@@ -1492,14 +1492,15 @@
+@@ -1503,14 +1503,15 @@
  	return { ...wrap, lines };
  }
  
@@ -18,7 +18,7 @@
  	}
  
  	// Handle newlines by processing each line separately
-@@ -1513,7 +1514,9 @@
+@@ -1524,7 +1525,9 @@
  		// Prepend active ANSI codes from previous lines (except for first line)
  		const prefix = result.length > 0 ? tracker.getActiveCodes() : "";
  		const wrappedLines = wrapSingleLine(prefix + inputLine, width);
@@ -29,7 +29,7 @@
  			result.push(wrappedLine);
  		}
  		// Update tracker with codes from this line for the next one (the last line has none after it)
-@@ -1521,6 +1524,108 @@
+@@ -1532,6 +1535,108 @@
  	}
  
  	return result.length > 0 ? result : [""];
@@ -140,16 +140,17 @@
  /**
 --- a/packages/tui/src/components/editor.ts
 +++ b/packages/tui/src/components/editor.ts
-@@ -16,6 +16,8 @@
+@@ -16,6 +16,9 @@
  	autocompleteBoundaryRegex,
  	autocompleteSeparatorRegex,
  	cjkBreakRegex,
 +	createCopySource,
++	isCopyTrackingEnabled,
 +	markCopyText,
  	getGraphemeSegmenter,
  	getWordSegmenter,
  	isWhitespaceChar,
-@@ -409,6 +411,7 @@
+@@ -416,6 +419,7 @@
  
  interface LayoutLine {
  	text: string;
@@ -157,7 +158,34 @@
  	hasCursor: boolean;
  	cursorPos?: number;
  }
-@@ -904,7 +907,9 @@
+@@ -839,6 +843,7 @@
+ 	 * the borders, whose colors and status the editor does not own, are drawn again.
+ 	 */
+ 	private renderedText?: {
++		copySource: number | undefined;
+ 		width: number;
+ 		layoutWidth: number;
+ 		paddingX: number;
+@@ -866,6 +871,7 @@
+ 	): boolean {
+ 		const lines = this.state.lines;
+ 		if (
++			(known.copySource !== undefined) !== isCopyTrackingEnabled() ||
+ 			known.width !== width ||
+ 			known.paddingX !== this.paddingX ||
+ 			known.terminalRows !== terminalRows ||
+@@ -894,8 +900,8 @@
+ 				this.lastWidth = known.layoutWidth;
+ 				this.renderedVisibleLineCount = known.visibleLineCount;
+ 				this.renderedAutocompleteHeight = 0;
+-				const top = this.renderTopBorder(width, this.scrollOffset);
+-				const bottom = this.renderBottomBorder(width, known.linesBelow);
++				const top = markCopyText(this.renderTopBorder(width, this.scrollOffset), known.copySource, 0, "", "skip");
++				const bottom = markCopyText(this.renderBottomBorder(width, known.linesBelow), known.copySource, 0, "", "skip");
+ 				const result = known.result;
+ 				if (top === result[0] && bottom === result[result.length - 1]) {
+ 					return result.slice();
+@@ -946,7 +952,9 @@
  		const rightPadding = leftPadding;
  
  		// Render top border (with scroll indicator if scrolled down)
@@ -168,7 +196,7 @@
  
  		// Render each visible layout line
  		// Emit hardware cursor marker when focused so TUI can position the
-@@ -912,8 +917,9 @@
+@@ -954,8 +962,9 @@
  		// autocomplete (e.g. slash-command menu) is visible.
  		const emitCursorMarker = this.focused;
  
@@ -179,7 +207,7 @@
  			let lineVisibleWidth = visibleWidth(layoutLine.text);
  			let cursorInPadding = false;
  
-@@ -936,7 +942,7 @@
+@@ -978,7 +987,7 @@
  				} else {
  					// Cursor is at the end - add highlighted space
  					const cursor = renderFakeCursor(" ");
@@ -188,7 +216,7 @@
  					lineVisibleWidth = lineVisibleWidth + 1;
  					// If cursor overflows content width into the padding, flag it
  					if (lineVisibleWidth > contentWidth && paddingX > 0) {
-@@ -950,12 +956,14 @@
+@@ -992,15 +1001,18 @@
  			const lineRightPadding = cursorInPadding ? rightPadding.slice(1) : rightPadding;
  
  			// Render the line (no side borders, just horizontal lines above and below)
@@ -205,7 +233,11 @@
  
  		if (!showAutocomplete) {
  			this.renderedText = {
-@@ -1398,12 +1406,14 @@
++				copySource,
+ 				width,
+ 				layoutWidth,
+ 				paddingX: this.paddingX,
+@@ -1438,12 +1450,14 @@
  					if (hasCursorInChunk) {
  						layoutLines.push({
  							text: chunk.text,
@@ -292,7 +324,7 @@
  	localFileLinkTarget,
  	type SanitizedTerminalText,
  	sanitizeTerminalText,
-@@ -1112,6 +1114,7 @@
+@@ -1116,6 +1118,7 @@
  
  /** Everything a block's lines depend on besides its token and the type of the token after it. */
  interface RenderSettings {
@@ -300,7 +332,7 @@
  	generation: number;
  	width: number;
  	paddingX: number;
-@@ -1131,7 +1134,7 @@
+@@ -1135,7 +1138,7 @@
  function sameSettings(a: RenderSettings, b: RenderSettings): boolean {
  	return (
  		a === b ||
@@ -309,7 +341,7 @@
  			a.width === b.width &&
  			a.paddingX === b.paddingX &&
  			a.theme === b.theme &&
-@@ -1450,6 +1453,7 @@
+@@ -1454,6 +1457,7 @@
  	private defaultStylePrefix?: string;
  
  	// Cache for rendered output
@@ -317,7 +349,7 @@
  	private cachedText?: string;
  	private cachedWidth?: number;
  	private cachedLines?: string[];
-@@ -1576,6 +1580,7 @@
+@@ -1580,6 +1584,7 @@
  		const style = this.defaultTextStyle;
  		return {
  			generation: renderedMarkdownGeneration(),
@@ -325,7 +357,7 @@
  			width,
  			paddingX: this.paddingX,
  			theme: this.theme,
-@@ -1597,6 +1602,8 @@
+@@ -1601,6 +1606,8 @@
  	 * (wraps). The result is shared: not to be modified.
  	 */
  	private wrapLine(line: string, width: number): readonly string[] {
@@ -334,7 +366,7 @@
  		if (!markdownCaching || !memos) {
  			return wrapTextWithAnsi(line, width);
  		}
-@@ -1735,7 +1742,7 @@
+@@ -1739,7 +1746,7 @@
  
  	private canResumeParagraph(token: Token | undefined): token is Tokens.Paragraph {
  		return (
@@ -343,7 +375,7 @@
  		);
  	}
  
-@@ -1764,7 +1771,7 @@
+@@ -1768,7 +1775,7 @@
  			parts = this.tableParts(table, contentWidth, nextTokenType, undefined, settings);
  			// (Part 0 is the header. The last row has no border below it, and a table can lose its last row: a line that
  			// grows into a list item ends the table instead.)
@@ -352,7 +384,7 @@
  		}
  		if (parts === undefined || shared <= 0) return parts;
  		const from = resumed?.from.deref();
-@@ -1962,19 +1969,20 @@
+@@ -1966,19 +1973,20 @@
  
  	render(width: number): string[] {
  		// Check cache
@@ -376,7 +408,7 @@
  			this.cachedWidth = width;
  			this.cachedLines = result;
  			return result;
-@@ -2002,6 +2010,7 @@
+@@ -2006,6 +2014,7 @@
  		this.keepWraps();
  
  		// Update cache
@@ -384,7 +416,7 @@
  		this.cachedText = this.text;
  		this.cachedWidth = width;
  		this.cachedLines = result;
-@@ -2022,7 +2031,7 @@
+@@ -2026,7 +2035,7 @@
  	renderLive(width: number): LiveLines {
  		const live = this.live;
  		const lines = live.array;
@@ -393,7 +425,7 @@
  		if (rendered && live.text === this.text && live.width === width) {
  			// What render() returns when nothing changed: the result kept, not the line in place of an empty one.
  			if (live.substituted) {
-@@ -2036,6 +2045,7 @@
+@@ -2040,6 +2049,7 @@
  		if (this.paragraphWrap && !this.canResumeParagraph(prepared?.tokens.at(-1))) this.paragraphWrap = undefined;
  		live.text = this.text;
  		live.width = width;
@@ -401,7 +433,7 @@
  		this.cachedText = this.text;
  		this.cachedWidth = width;
  		this.cachedLines = undefined;
-@@ -2719,7 +2729,7 @@
+@@ -2723,7 +2733,7 @@
  	 * consistently with the rest of the renderer.
  	 */
  	private wrapCellText(text: string, maxWidth: number, stylePrefix = ""): string[] {
@@ -410,7 +442,7 @@
  		return lines.map((line, index) => {
  			// Reset text styles after each non-final fragment, then restore the surrounding style before padding and borders.
  			const styleReset = index < lines.length - 1 ? "\x1b[22;23;24;25;27;28;29;39m" : "";
-@@ -2743,7 +2753,7 @@
+@@ -2747,7 +2757,7 @@
  				return [];
  			}
  			// Too narrow to render a stable table. Fall back to raw markdown.
@@ -419,7 +451,7 @@
  			if (nextTokenType && nextTokenType !== "space") {
  				fallbackLines.push("");
  			}
-@@ -2801,13 +2811,14 @@
+@@ -2805,13 +2815,14 @@
  
  		const columnWidths = this.tableColumnWidths(naturalWidths, minWordWidths, availableWidth, availableForCells);
  		const stylePrefix = styleContext?.stylePrefix;
@@ -435,7 +467,7 @@
  
  				// Render header with wrapping
  				const headerCellLines: string[][] = header.texts.map((text, i) =>
-@@ -2821,18 +2832,18 @@
+@@ -2825,18 +2836,18 @@
  						const padded = text + " ".repeat(Math.max(0, columnWidths[colIdx]! - visibleWidth(text)));
  						return this.theme.bold(padded);
  					});
@@ -457,7 +489,7 @@
  
  				if (nextTokenType && nextTokenType !== "space") {
  					lines.push(""); // Add spacing after table
-@@ -2851,11 +2862,11 @@
+@@ -2855,11 +2866,11 @@
  					const text = cellLines[lineIdx] || "";
  					return text + " ".repeat(Math.max(0, columnWidths[colIdx]! - visibleWidth(text)));
  				});

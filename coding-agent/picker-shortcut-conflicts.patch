@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -135,6 +135,8 @@
+@@ -137,6 +137,8 @@
  const buildBuiltinKeybindings = (resolvedKeybindings: KeybindingsConfig): BuiltInKeyBindings => {
  	const builtinKeybindings = {} as BuiltInKeyBindings;
  	for (const [keybinding, keys] of Object.entries(resolvedKeybindings)) {
