@@ -32,7 +32,7 @@ let
     for ((i=0; i+1<''${#args[@]}; i++)); do
       if [[ "''${args[i]}" == --outfile ]]; then
         ${lib.getExe patchelf} --set-interpreter ${stdenv.cc.bintools.dynamicLinker} \
-          --set-rpath ${stdenv.cc.cc.lib}/lib "''${args[i+1]}"
+          "''${args[i+1]}"
         break
       fi
     done
@@ -63,7 +63,10 @@ runCommand "pi-bolt-with-extensions-${release.version}"
     ${fixDarwinIcu ''"$runtime"''}
     ${lib.optionalString stdenv.hostPlatform.isLinux ''
       chmod u+w "$runtime"
-      patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} --set-rpath ${stdenv.cc.cc.lib}/lib "$runtime"
+      # The compiler needs only glibc. Adding a new dynamic string table moves
+      # ELF segments on ARM, where the release reserves space for PT_INTERP.
+      patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} "$runtime"
+      "$runtime" --version
       export PI_BOLT_NIX_BUN="$runtime"
       runtime=${linuxCompiler}
     ''}
