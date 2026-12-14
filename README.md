@@ -50,16 +50,16 @@ github:joegoldin/pi-nix#coding-agent-bun`. Neither command loads your Nix module
 
 ## Pi-Bolt
 
-To use [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) with an existing Pi profile, set:
+Pi profiles use Bun by default. To switch an existing profile to [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt), add this setting:
 
 ```nix
 programs.pi.coding-agent.runtime = "bolt";
 ```
 
-Keep your existing extension and sandbox settings. The module changes the
-executable inside the `pi` launcher. The launcher still writes your configuration
-and applies the Linux jail or macOS Seatbelt profile when enabled. If you set
-`package` explicitly, remove that override to let `runtime` select the executable.
+If your profile sets `programs.pi.coding-agent.package`, remove that override;
+otherwise it takes precedence over `runtime`. Your extensions and sandbox
+settings stay the same. The `pi` launcher still writes your configuration and
+starts Bolt inside the Linux jail or macOS Seatbelt sandbox if you enabled it.
 
 [VERSION.json](VERSION.json) pins Bolt 1.4.9 and its matching Pi 1.10.0. We build
 the SDK and the native executable from the same patched source so an extension
