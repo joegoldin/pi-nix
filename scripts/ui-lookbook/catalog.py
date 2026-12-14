@@ -384,21 +384,7 @@ PAGES = [('Work',
     'context',
     'box',
     False,
-    'sel|› 11:01  Call 8 · completed · 184 output tokens\n  11:00  Sidebar snapshot\n  10:58  Call 7 · canceled'),
-   ('Open checklist',
-    'choice',
-    'box',
-    False,
-    'sel|› [Open] Theme lookbook · 2/4 done, 1 active\n  [Recent] Snapshots · 3/3 done'),
-   ('Checklist preview',
-    'fg',
-    'box',
-    False,
-    'key|▾ Theme lookbook                  2/4 done\n'
-    'ok|☑ #aa Inventory existing components\n'
-    'accent|◩ #ab Review tinted mockups\n'
-    '  □ #ac Choose final styles        π – review\n'
-    'muted|Space Cycle · Enter Link · Ctrl+E Edit · Ctrl+X Quit')]),
+    'sel|› 11:01  Call 8 · completed · 184 output tokens\n  11:00  Sidebar snapshot\n  10:58  Call 7 · canceled')]),
  ('Workspace',
   'Settings and status',
   [('/ui · Pi settings',
@@ -434,8 +420,7 @@ PAGES = [('Work',
     'plain',
     False,
     'ok|✓ Browser opened\n'
-    'accent|ⓘ Checklist preview closed · file unchanged\n'
-    'warn|△ Viewer unavailable · path shown instead')]),
+    'warn|△ Browser unavailable · URL shown instead')]),
  ('Reference',
   'Help and color key',
   [('First launch or updated build',

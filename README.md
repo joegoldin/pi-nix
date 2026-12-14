@@ -204,16 +204,6 @@ alongside program status: that would risk duplicate alerts in terminals such as 
 When updating older configurations, remove `notifications.*` settings and any
 explicit `ext-pi-notify` entries from extension lists.
 
-### Work checklists
-
-Use the `markdown-checklists` skill from `agent-skills` to track substantial
-work in `.pi/todo/` inside the active checkout or working directory. For
-read-only work, keep progress in the conversation unless a file is requested.
-You can show a live Glow preview beside Pi in Rex and share the file path with
-other agents on the same machine. The old `todo` tool, `/todo`, `/todos`, and
-their widget and progress report are no longer registered. Existing Pi session
-files are unchanged; copy any work you still need into a checklist.
-
 ### OpenAI sign-in
 
 Use `/login openai` and choose **Sign in with ChatGPT**, or use an OpenAI API
@@ -617,7 +607,7 @@ owns its own permissions; messaging does not transfer approval authority.
 Workers normally start with a fresh conversation and a short Intercom assignment.
 The parent passes on any later change of scope. Use `pi --fork`
 only if the worker needs the saved conversation and it is appropriate to share it.
-Share a checklist by file path rather than mirroring it between sessions. The companion
+The companion
 [peer-session skill changes](https://github.com/joegoldin/agent-skills/pull/9)
 cover bounded assignments, terminal identity, recovery and integration.
 

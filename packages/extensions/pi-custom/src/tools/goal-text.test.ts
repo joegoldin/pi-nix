@@ -74,11 +74,9 @@ describe("prompts", () => {
 			expect(prompt).toContain('set waiting_for to "user" even if a background task is running');
 		}
 	});
-	it("keeps the same Markdown checklist across kickoff, continuation and resume", () => {
+	it("does not prescribe a task tracker across goal turns", () => {
 		for (const prompt of [kickoffPrompt(goal()), activeContract(goal()), continuationPrompt(goal(), "nonce"), resumePrompt(goal(), "paused")]) {
-			expect(prompt).toContain("`markdown-checklists` skill when available unless the user opts out");
-			expect(prompt).toContain("separately verifiable milestones and outstanding checks");
-			expect(prompt).toContain("reconcile the same file with current evidence");
+			expect(prompt).not.toMatch(/markdown-checklists|\/todos\b/);
 		}
 	});
 	it("carries the objective as data and the id as a guard", () => {

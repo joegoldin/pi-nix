@@ -21,8 +21,8 @@ const targets = (markdown, theme = getTheme()) => Array.from(
   (match) => match[1],
 );
 
-const relative = "[Preview](.pi/todo/desktop-ui.ifYDZM4o/caption-dual.png)";
-assert.deepEqual(targets(relative), ["file:///work/A%20%231/.pi/todo/desktop-ui.ifYDZM4o/caption-dual.png"]);
+const relative = "[Preview](docs/screenshots/caption-dual.png)";
+assert.deepEqual(targets(relative), ["file:///work/A%20%231/docs/screenshots/caption-dual.png"]);
 assert.deepEqual(targets("[Source](modules/home/rex-listed.nix#L3)"), ["file:///work/A%20%231/modules/home/rex-listed.nix?line=3"]);
 assert.deepEqual(targets("[Docs](../docs/with%20space%23.md#L5)"), ["file:///work/docs/with%20space%23.md?line=5"]);
 assert.deepEqual(targets("[Range](/tmp/log.txt#L12C4-L16C9) [Absolute](file:///tmp/log.txt#L24)"),
@@ -39,7 +39,7 @@ assert.deepEqual(targets("[Mail](mailto:foo@example.com) [File](file:///tmp/test
   ["mailto:foo@example.com", "file:///tmp/test", "#usage", "//example.org/file"]);
 assert.deepEqual(targets("`[Code](./x)`\n\n```md\n[Code](./x)\n```"), []);
 assert.deepEqual(targets("[Reference][docs]\n\n[docs]: ./README.md"), ["file:///work/A%20%231/README.md"]);
-assert.deepEqual(targets(relative, getMarkdownTheme()), [pathToFileURL(`${process.cwd()}/.pi/todo/desktop-ui.ifYDZM4o/caption-dual.png`).href]);
+assert.deepEqual(targets(relative, getMarkdownTheme()), [pathToFileURL(`${process.cwd()}/docs/screenshots/caption-dual.png`).href]);
 
 for (const theme of [getTheme(), getMarkdownTheme(cwd)]) {
   const expected = "file:///work/A%20%231/copilot/services/sla_calendar.py?line=15";

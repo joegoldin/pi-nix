@@ -80,7 +80,7 @@ describe("layoutCard", () => {
 	});
 
 	it("wraps the full compact update summary without showing the expanded body", () => {
-		const target = ".pi/todo/gram.ENQO0xCo/checklist.md";
+		const target = "docs/reference/runtime/settings.md";
 		const summary = `Updated ${target} with 6 additions and 0 removals`;
 		const update = model({ title: "Update", target, summary, body: ["+ task"] });
 		const expected = `Update(${target}) · ${summary}`;

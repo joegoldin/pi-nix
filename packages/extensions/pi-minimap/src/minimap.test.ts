@@ -402,7 +402,7 @@ test("repeated and revised beats update one entry instead of duplicating it", ()
 	);
 	expect(state.recent).toHaveLength(1);
 	const revised = JSON.parse(
-		summary("Checked the sidebar layout; it ends above todos"),
+		summary("Checked the sidebar layout; it ends above the jobs widget"),
 	);
 	revised.replaceRecent = 0;
 	applySummary(
