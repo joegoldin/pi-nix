@@ -98,6 +98,7 @@
               ./coding-agent/selection-copy.patch
               ./coding-agent/shell-card-frame.patch
               ./coding-agent/transcript-result.patch
+              ./coding-agent/reasoning-replay-notice.patch
               ./coding-agent/thinking-display.patch
               ./coding-agent/chat-projection.patch
               ./coding-agent/startup-animation.patch

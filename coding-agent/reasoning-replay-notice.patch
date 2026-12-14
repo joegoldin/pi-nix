@@ -1,0 +1,109 @@
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -656,6 +656,25 @@
+ 	blocks: { key: string | undefined; reason: string | undefined }[];
+ }
+ 
++function replaySkipReason(reason: string | undefined): string {
++	switch (reason) {
++		case "prefix_mismatch":
++		case "prefix_binding_mismatch":
++			return "earlier input changed";
++		case "model_mismatch":
++		case "model_binding_mismatch":
++			return "from another model";
++		case "organization_mismatch":
++		case "organization_binding_mismatch":
++			return "from another organization";
++		case "end_user_mismatch":
++		case "end_user_binding_mismatch":
++			return "from another user";
++		default:
++			return reason ? "other provider restriction" : "no reason supplied";
++	}
++}
++
+ /** The reasoning blocks a provider reported as withheld from the request that produced `message`. */
+ function getDroppedReasoning(message: AssistantMessage): DroppedReasoning | undefined {
+ 	for (const diagnostic of message.diagnostics ?? []) {
+@@ -5049,13 +5068,11 @@
+ 
+ 		const { provider, noun: nouns } = dropped.diagnostic;
+ 		const noun = nouns[fresh.length === 1 ? 0 : 1];
+-		const reasonSet = new Set<string>();
+-		for (const block of fresh) if (block.reason !== undefined) reasonSet.add(block.reason);
+-		const reasons = reasonSet.size > 0 ? `: ${[...reasonSet].join(", ")}` : "";
++		const reasons = [...new Set(fresh.map((block) => replaySkipReason(block.reason)))].join("; ");
+ 		this.chatContainer.addChild(new Spacer(1));
+ 		this.chatContainer.addChild(
+ 			new ThemedText(
+-				() => theme.fg("warning", `${provider} dropped ${fresh.length} ${noun}${reasons} (details in session)`),
++				() => theme.fg("muted", `↳ ${provider} skipped ${fresh.length} ${noun} on replay`) + theme.fg("dim", `: ${reasons}.`),
+ 				1,
+ 				0,
+ 			),
+--- a/packages/coding-agent/test/interactive-mode-assistant-diagnostics.test.ts
++++ b/packages/coding-agent/test/interactive-mode-assistant-diagnostics.test.ts
+@@ -69,7 +69,7 @@
+ 		};
+ 		maybeShowThinkingDropNotice.call(enabled, message);
+ 		const output = stripAnsi(enabled.chatContainer.render(120).join("\n"));
+-		expect(output).toContain("Anthropic dropped 3 thinking blocks: prefix_binding_mismatch (details in session)");
++		expect(output).toContain("Anthropic skipped 3 thinking blocks on replay: earlier input changed.");
+ 
+ 		const disabled = {
+ 			chatContainer: new Container(),
+@@ -109,8 +109,25 @@
+ 
+ 		const output = stripAnsi(context.chatContainer.render(120).join("\n"));
+ 		expect(output).toContain(
+-			"OpenAI dropped 2 reasoning items: prefix_mismatch, organization_mismatch (details in session)",
++			"OpenAI skipped 2 reasoning items on replay: earlier input changed; from another organization.",
+ 		);
++	});
++
++	test("wraps replay notes and does not expose unknown provider fields", () => {
++		initTheme("dark");
++		const context = {
++			chatContainer: new Container(),
++			settingsManager: { getNotices: () => ({ reasoningDrops: true }) },
++			sessionManager: { getBranch: () => [] },
++		};
++		maybeShowThinkingDropNotice.call(context, openAIMessage(["rs_1", "rs_2"], ["end_user_mismatch", "unrecognized_code"]));
++		maybeShowThinkingDropNotice.call(context, openAIMessage(["rs_3"], []));
++		const rows = context.chatContainer.render(38).map(stripAnsi);
++		expect(rows.every((line) => line.length <= 38)).toBe(true);
++		const text = rows.join(" ").replace(/\s+/g, " ");
++		expect(text).toContain("↳ OpenAI skipped 2 reasoning items on replay: from another user; other provider restriction.");
++		expect(text).toContain("no reason supplied.");
++		expect(text).not.toContain("unrecognized_code");
+ 	});
+ 
+ 	test("shows OpenAI reasoning removals only when new items are removed", () => {
+@@ -128,7 +145,7 @@
+ 
+ 		maybeShowThinkingDropNotice.call(context, openAIMessage(["rs_1", "rs_2", "rs_3"], ["prefix_mismatch"]));
+ 		const output = stripAnsi(context.chatContainer.render(120).join("\n"));
+-		expect(output).toContain("OpenAI dropped 1 reasoning item: prefix_mismatch (details in session)");
++		expect(output).toContain("OpenAI skipped 1 reasoning item on replay: earlier input changed.");
+ 	});
+ 
+ 	// #346
+@@ -151,7 +168,7 @@
+ 		// Fewer items than the last report, but a new one: announced, with only the new item's reason.
+ 		maybeShowThinkingDropNotice.call(context, openAIMessage(["rs_1", "rs_9"], ["prefix_mismatch", "model_mismatch"]));
+ 		const output = stripAnsi(context.chatContainer.render(120).join("\n"));
+-		expect(output).toContain("OpenAI dropped 1 reasoning item: model_mismatch (details in session)");
++		expect(output).toContain("OpenAI skipped 1 reasoning item on replay: from another model.");
+ 	});
+ 
+ 	// #346
+@@ -186,7 +203,7 @@
+ 		// Another block at the place the first one had is a new one.
+ 		maybeShowThinkingDropNotice.call(context, reported("messages.4.content.0", "h2"));
+ 		const output = stripAnsi(context.chatContainer.render(120).join("\n"));
+-		expect(output).toContain("Anthropic dropped 1 thinking block: prefix_binding_mismatch (details in session)");
++		expect(output).toContain("Anthropic skipped 1 thinking block on replay: earlier input changed.");
+ 	});
+ });
+ 

@@ -18,7 +18,7 @@ pkgs.runCommand "pi-upstream-parity" { nativeBuildInputs = [ pkgs.bun ]; } ''
       -e "s|from \"\.\./src/([^\"]+)\.ts\"|from \"./node_modules/@earendil-works/$dist/dist/\\1.js\"|g" \
       ${src}/packages/"$package"/test/"$name".test.ts > "$name.test.ts"
   }
-  for name in message-components-upstream-surface bash-execution-width assistant-message-deltas assistant-message-plan; do
+  for name in message-components-upstream-surface bash-execution-width interactive-mode-assistant-diagnostics assistant-message-deltas assistant-message-plan; do
     suite coding-agent "$name" pi-coding-agent
   done
   suite agent agent-loop pi-agent-core
