@@ -678,6 +678,32 @@ test("scenario context never overrides the classifier's refusal of a variant", a
   }
 });
 
+for (const [key, calls] of [["Y", 1], ["\x1b", 0]]) {
+  test(`framed rule review sends only an explicit continue to the classifier (${calls} calls)`, async () => {
+    const term = terminalUi();
+    const h = await realHost(() => ({ permissionAsk: [parseToolPattern("bash(*)")] }),
+      () => ({ decision: "block", tier: "hard_deny", reason: "Still denied" }),
+      { hasUI: true, mode: "tui", ui: term.ui });
+    await h.emit("tool_call", event);
+    const pending = h.service.links.get("pi-automode")(details, {}, log);
+    while (!term.mounted.length) await new Promise(r => setTimeout(r, 5));
+    const view = term.mounted[0].render(90).join("\n");
+    expect(view).toContain("╭─ Auto mode permission ask");
+    expect(view).toContain("Rule: bash(*)");
+    expect(view).toContain("Continue to classifier");
+    expect(view).not.toMatch(/No answer in|Allow for this session/);
+    term.press("e");
+    const commandRows = term.mounted[0].render(90).map(row => row.slice(1, -1).trim());
+    const start = commandRows.indexOf("Exact command (not executed)") + 1;
+    expect(start).toBeGreaterThan(0);
+    expect(commandRows.slice(start, commandRows.indexOf("", start)).join(" ")).toBe(event.input.command);
+    term.press("e");
+    term.press(key);
+    expect((await pending).kind).toBe("deny");
+    expect(h.classifierCalls()).toBe(calls);
+  });
+}
+
 test("accepted explicit ask rules do not inherit scenario approvals", async () => {
   const h = await realHost(
     () => ({ permissionAsk: [parseToolPattern("bash(*)")] }),

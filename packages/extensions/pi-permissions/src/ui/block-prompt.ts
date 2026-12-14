@@ -33,6 +33,9 @@ export interface BlockAsk {
 	futureScope?: string;
 }
 
+type ClassifierAsk = Pick<BlockAsk, "toolName" | "input" | "reason"> & { classify: true };
+type PromptAsk = BlockAsk | ClassifierAsk;
+
 // Render untrusted control characters as text, never as terminal styling or cursor motion.
 function displayText(value: string): string {
 	return value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
@@ -45,7 +48,7 @@ export class BlockPromptView {
 
 	constructor(
 		private readonly prompt: BlockPrompt,
-		private readonly ask: BlockAsk,
+		private readonly ask: PromptAsk,
 		private readonly theme: BlockTheme,
 		private readonly height: () => number = () => 20,
 	) {}
@@ -66,17 +69,17 @@ export class BlockPromptView {
 		if (command) preview(command, 3);
 		lines.push("", theme.bold("Why approval is needed"));
 		preview(ask.reason, 3);
-		if (ask.scope) lines.push("", theme.bold("Remembered scope"), ...wrap(ask.scope).map(row => `  ${row}`));
+		if ("scope" in ask && ask.scope) lines.push("", theme.bold("Remembered scope"), ...wrap(ask.scope).map(row => `  ${row}`));
 		lines.push("");
 		prompt.choices.forEach((choice, i) => {
 			const here = i === prompt.cursor;
-			const label = `${choice.label} ${theme.fg("dim", `(${choice.key})`)}`;
+			const label = `${"classify" in ask && choice.answer === "allow" ? "Continue to classifier" : choice.label} ${theme.fg("dim", `(${choice.key})`)}`;
 			lines.push(here ? `${theme.fg("accent", "❯ ")}${theme.bold(label)}` : `  ${label}`);
-			if (choice.answer === "allow-future" && ask.futureScope)
+			if (choice.answer === "allow-future" && "futureScope" in ask && ask.futureScope)
 				lines.push(...wrapTextWithAnsi(`    ${displayText(ask.futureScope)}`, Math.max(1, width)).map(line => theme.fg("dim", line)));
 		});
 		lines.push("");
-		if (!prompt.timerStopped) {
+		if (!("classify" in ask) && !prompt.timerStopped) {
 			const left = prompt.secondsLeft();
 			lines.push(theme.fg(left < URGENT_SECONDS ? "warning" : "dim", `No answer in ${left}s keeps the block`));
 		}
@@ -93,8 +96,8 @@ export class BlockPromptView {
 			...wrap(ask.reason),
 			"",
 			...(typeof input.command === "string" ? [theme.bold("Exact command (not executed)"), ...wrap(input.command), ""] : []),
-			...(ask.scope ? [theme.bold("Scope if remembered"), ...wrap(ask.scope), ""] : []),
-			...(ask.futureScope ? [theme.bold("Scope for future sessions"), ...wrap(ask.futureScope), ""] : []),
+			...("scope" in ask && ask.scope ? [theme.bold("Scope if remembered"), ...wrap(ask.scope), ""] : []),
+			...("futureScope" in ask && ask.futureScope ? [theme.bold("Scope for future sessions"), ...wrap(ask.futureScope), ""] : []),
 			theme.bold("Full tool input"),
 			...wrap(JSON.stringify(ask.input ?? null, null, 2)),
 		];
@@ -103,7 +106,7 @@ export class BlockPromptView {
 		this.top = Math.min(this.top, this.maxTop);
 		return [
 			theme.bold(`Explain: ${ask.toolName}`),
-			theme.fg("dim", "No command runs until you approve"),
+			theme.fg("dim", "classify" in ask ? "Continuing requests classification; it does not allow execution" : "No command runs until you approve"),
 			...rows.slice(this.top, this.top + available),
 			theme.fg("dim", `↑/↓ scroll · e or Esc back · ${this.top + 1}–${Math.min(rows.length, this.top + available)}/${rows.length}`),
 		];
@@ -124,7 +127,7 @@ export class BlockPromptView {
 			prompt.press("e");
 			this.expanded = true;
 			this.top = 0;
-		} else if (matchesKey(data, "escape")) prompt.cancel();
+		} else if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) prompt.cancel();
 		else if (matchesKey(data, "up")) prompt.move(-1);
 		else if (matchesKey(data, "down")) prompt.move(1);
 		else if (matchesKey(data, "enter")) prompt.confirm();
@@ -139,14 +142,26 @@ export class BlockPromptView {
  * Resolves with the answer, "timeout" when none came in time.
  */
 export async function askBeforeBlock(ctx: ExtensionContext, ask: BlockAsk): Promise<BlockAnswer> {
-	const timeoutMs = ask.timeoutSeconds * 1000;
+	return showPrompt(ctx, ask);
+}
+
+export async function askToClassify(ctx: ExtensionContext, toolName: string, input: unknown, rule: string, summary: string): Promise<boolean> {
+	const reason = `Rule: ${rule}\nContinue to auto-mode classification? This does not approve execution.`;
+	// RPC clients support confirm, not custom terminal components.
+	if (ctx.mode !== "tui" || !ctx.ui.custom) return ctx.ui.confirm("Auto mode permission ask", `Rule: ${rule}\n\nAction:\n${summary}\n\nAllow this action to continue to auto-mode classification?`, { signal: ctx.signal });
+	return (await showPrompt(ctx, { classify: true, toolName, input, reason })) === "allow";
+}
+
+async function showPrompt(ctx: ExtensionContext, ask: PromptAsk): Promise<BlockAnswer> {
+	if (ctx.signal?.aborted) return "deny";
+	const timed = !("classify" in ask);
 	// The terminal bell, as pi-custom's questions ring it: the call is waiting.
 	if (process.stdout.isTTY) process.stdout.write("\x07");
 	const finishStatus = beginPermissionStatus(ctx.ui);
 	try {
 		return await ctx.ui.custom<BlockAnswer>((tui, theme, _keybindings, done) => {
-			const prompt = new BlockPrompt(timeoutMs, Date.now, !!ask.scope, ask.scopeOnly, !!ask.futureScope);
-			const view = new Framed(new BlockPromptView(prompt, ask, theme as never, () => process.stdout.rows || 24), ask.title ?? "Auto mode would block this", theme as never);
+			const prompt = new BlockPrompt(timed ? ask.timeoutSeconds * 1000 : Infinity, Date.now, timed && !!ask.scope, timed && ask.scopeOnly, timed && !!ask.futureScope);
+			const view = new Framed(new BlockPromptView(prompt, ask, theme as never, () => process.stdout.rows || 24), timed ? ask.title ?? "Auto mode would block this" : "Auto mode permission ask", theme as never);
 			let finished = false;
 			const onAbort = () => {
 				prompt.cancel();
@@ -160,13 +175,14 @@ export async function askBeforeBlock(ctx: ExtensionContext, ask: BlockAsk): Prom
 				done(prompt.result);
 			};
 			// Repaints the countdown, and settles when it runs out.
-			const timer = setInterval(() => {
+			const timer = timed ? setInterval(() => {
 				prompt.tick();
 				tui.requestRender();
 				settle();
-			}, TICK_MS);
+			}, TICK_MS) : undefined;
 			// The turn interrupted (Esc to steer, or a plain cancel) ends the ask.
 			ctx.signal?.addEventListener("abort", onAbort, { once: true });
+			if (ctx.signal?.aborted) onAbort();
 			return {
 				render: (width: number) => view.render(width),
 				invalidate: () => view.invalidate(),

@@ -37,7 +37,7 @@ import {
   writeGlobalClassifierModel,
 } from "./config.ts";
 import { DETERMINISTIC_ONLY, INTERRUPTED } from "./permission-chain.ts";
-import { askBeforeBlock as askUserBeforeBlock } from "../ui/block-prompt.ts";
+import { askBeforeBlock as askUserBeforeBlock, askToClassify } from "../ui/block-prompt.ts";
 import { deterministicHardDeny } from "./hard-deny.ts";
 import {
   createLogger,
@@ -808,11 +808,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
             kind: "permissions.ask",
           }, logCtx);
         }
-        const allowed = await ctx.ui.confirm(
-          "Auto mode permission ask",
-          `Rule: ${pattern.raw}\n\nAction:\n${summary}\n\nAllow this action to continue to auto-mode classification?`,
-          { signal: ctx.signal },
-        );
+        const allowed = await askToClassify(ctx, event.toolName, input, pattern.raw, summary);
         if (!allowed && steering(ctx)) {
           return interrupted(ctx, "permissions.ask", event.toolName, summary, logCtx);
         }
