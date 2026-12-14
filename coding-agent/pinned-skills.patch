@@ -1,0 +1,65 @@
+--- a/packages/coding-agent/src/core/package-manager.ts
++++ b/packages/coding-agent/src/core/package-manager.ts
+@@ -302,6 +302,12 @@
+ 	if (m.origin === "package") return 4;
+ 	const scopeBase = m.scope === "project" ? 0 : 2;
+ 	return scopeBase + (m.source === "local" ? 0 : 1);
++}
++
++// A Nix profile declares the exact package generation. Its skills should not
++// change when Home Manager links a different generation into ~/.agents/skills.
++export function isPinnedSkillPackage(m?: Pick<PathMetadata, "source" | "scope" | "origin">): boolean {
++	return m?.scope === "user" && m.origin === "package" && m.source.startsWith("/nix/store/");
+ }
+ 
+ interface PackageFilter {
+@@ -3255,13 +3261,15 @@
+ 	private toResolvedPaths(accumulator: ResourceAccumulator, pathKeys: ResourcePathKeys): ResolvedPaths {
+ 		const mapToResolved = (
+ 			entries: Map<string, { metadata: PathMetadata; enabled: boolean }>,
++			skills = false,
+ 		): ResolvedResource[] => {
+ 			const resolved = Array.from(entries.entries()).map(([path, { metadata, enabled }]) => ({
+ 				path,
+ 				enabled,
+ 				metadata,
+ 			}));
+-			resolved.sort((a, b) => resourcePrecedenceRank(a.metadata) - resourcePrecedenceRank(b.metadata));
++			const rank = (r: ResolvedResource) => skills && r.enabled && isPinnedSkillPackage(r.metadata) ? -1 : resourcePrecedenceRank(r.metadata);
++			resolved.sort((a, b) => rank(a) - rank(b));
+ 
+ 			pathKeys.prepare(entries.keys());
+ 			const seen = new Set<string>();
+@@ -3275,7 +3283,7 @@
+ 
+ 		return {
+ 			extensions: mapToResolved(accumulator.extensions),
+-			skills: mapToResolved(accumulator.skills),
++			skills: mapToResolved(accumulator.skills, true),
+ 			prompts: mapToResolved(accumulator.prompts),
+ 			themes: mapToResolved(accumulator.themes),
+ 		};
+--- a/packages/coding-agent/src/core/resource-loader.ts
++++ b/packages/coding-agent/src/core/resource-loader.ts
+@@ -28,6 +28,7 @@
+ import { findGitPaths } from "./footer-data-provider.ts";
+ import {
+ 	DefaultPackageManager,
++	isPinnedSkillPackage,
+ 	type PackageCommandOutput,
+ 	type PackageInstallFailure,
+ 	type PathMetadata,
+@@ -959,7 +960,12 @@
+ 				skill.sourceInfo ??
+ 				this.getDefaultSourceInfoForPath(skill.filePath),
+ 		}));
+-		this.skillDiagnostics = resolvedSkills.diagnostics;
++		this.skillDiagnostics = resolvedSkills.diagnostics.filter(({ collision }) => {
++			if (!collision) return true;
++			const info = (path: string) => this.findSourceInfoForPath(path, this.extensionSkillSourceInfos, metadataByPath);
++			// A stale auto-discovered copy is an expected shadow, not an ambiguous package declaration.
++			return !isPinnedSkillPackage(info(collision.winnerPath)) || info(collision.loserPath)?.source !== "auto";
++		});
+ 	}
+ 
+ 	/** Leaves the prompt templates of lastPromptPaths to be read at their first use. */

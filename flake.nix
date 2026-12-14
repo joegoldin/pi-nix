@@ -93,6 +93,7 @@
               ./coding-agent/session-name-reset.patch
               ./coding-agent/skill-banner.patch
               ./coding-agent/inline-skill.patch
+              ./coding-agent/pinned-skills.patch
               ./coding-agent/input-dock-height.patch
               ./coding-agent/panel-mouse-focus.patch
               ./coding-agent/selection-copy.patch

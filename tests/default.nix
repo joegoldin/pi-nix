@@ -43,6 +43,7 @@ in
   intercom-delegation = import ./intercom-delegation-test.nix args;
   messaging-option = import ./messaging-option-test.nix args;
   prompt-fragment-inventory = import ./prompt-lint.nix args;
+  pinned-skills = import ./pinned-skills.nix args;
   pi-patches = pkgs.runCommand "pi-thinking-display-test" { nativeBuildInputs = [ pkgs.bun ]; } ''
     export HOME="$TMPDIR"
     bun ${./thinking-display.mjs} ${
