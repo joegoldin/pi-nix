@@ -1,9 +1,7 @@
 # pi-nix
 
 A Nix flake for [pi](https://github.com/earendil-works/pi), the terminal coding
-agent. It forks [lukasl-dev/pi.nix](https://github.com/lukasl-dev/pi.nix) and
-extends it for the agent stack described in
-`agent-skills/docs/plans/2026-08-18-pi-nix-agent-stack-design.md`.
+agent. This is a fork of [lukasl-dev/pi.nix](https://github.com/lukasl-dev/pi.nix).
 
 Upstream provides the packages, the NixOS/Home Manager modules, the jail.nix
 sandbox wiring, and `lib.mkCodingAgent`. This fork adds:
