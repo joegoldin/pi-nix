@@ -1,11 +1,13 @@
 --- a/packages/tui/src/tui.ts
 +++ b/packages/tui/src/tui.ts
-@@ -322,6 +322,8 @@
+@@ -322,6 +322,10 @@
  	visible?: (termWidth: number, termHeight: number) => boolean;
  	/** If true, don't capture keyboard focus when shown */
  	nonCapturing?: boolean;
 +	/** Release this panel to its previous input target on a left click outside all overlays. */
 +	unfocusOnOutsideClick?: boolean;
++	/** Keep pointer input and panel shortcuts inside this inspector and any capturing dialog above it. */
++	modalInput?: boolean;
  }
  
  /** Options for {@link OverlayHandle.unfocus}. */
@@ -26,3 +28,76 @@
  		return { hit: false };
  	}
  
+--- a/packages/tui/src/tui.ts
++++ b/packages/tui/src/tui.ts
+@@ -1770,6 +1770,9 @@
+ 			isHidden: () => entry.hidden,
+ 			focus: () => {
+ 				if (!this.overlayStack.includes(entry) || !this.isOverlayVisible(entry)) return;
++				// A side-panel shortcut must not raise it above a modal waiting for input.
++				const modal = this.inputModal();
++				if (modal && modal !== entry) return;
+ 				entry.focusOrder = ++this.focusOrderCounter;
+ 				this.setFocus(component);
+ 				this.requestRender();
+@@ -1896,7 +1899,12 @@
+ 	}
+ 
+ 	/** Find the visual-frontmost visible capturing overlay, if any */
++	protected inputModal(): OverlayStackEntry | undefined {
++		if (!this.overlayStack.some(entry => entry.options?.modalInput && this.isOverlayVisible(entry))) return undefined;
++		return this.getTopmostVisibleOverlay();
++	}
++
+ 	private getTopmostVisibleOverlay(): OverlayStackEntry | undefined {
+ 		let topmost: OverlayStackEntry | undefined;
+ 		for (const overlay of this.overlayStack) {
+ 			if (overlay.options?.nonCapturing || !this.isOverlayVisible(overlay)) continue;
+@@ -2440,7 +2443,8 @@
+ 		let minLinesNeeded = result.length;
+ 
+ 		const visibleEntries = this.overlayStack.filter((e) => this.isOverlayVisible(e));
+-		visibleEntries.sort((a, b) => a.focusOrder - b.focusOrder);
++		const modal = this.inputModal();
++		visibleEntries.sort((a, b) => (modal ? Number(!!b.options?.nonCapturing) - Number(!!a.options?.nonCapturing) : 0) || a.focusOrder - b.focusOrder);
+ 		for (const entry of visibleEntries) {
+ 			const { component, options } = entry;
+ 
+--- a/packages/tui/src/tui-alt-screen.ts
++++ b/packages/tui/src/tui-alt-screen.ts
+@@ -930,6 +930,7 @@
+ 
+ 		const wheelEvent = this.parseWheelEvent(data);
+ 		if (wheelEvent) {
++			if (this.outsideModal(wheelEvent)) return { consume: true };
+ 			const lines = this.wheelScroll.next(wheelEvent.direction, performance.now());
+ 			// SGR mouse button codes use bit 3 (value 8) for the Alt modifier.
+ 			const wheelDelta =
+@@ -941,7 +942,7 @@
+ 				if (this.applyMouseDispatchResult(event, result)) this.requestRender();
+ 				return { consume: true };
+ 			}
+-			this.routeWheel(wheelEvent, wheelDelta);
++			if (!this.inputModal()) this.routeWheel(wheelEvent, wheelDelta);
+ 			return { consume: true };
+ 		}
+ 		const mouseEvent = this.parseSgrMouseEvent(data);
+@@ -1124,7 +1125,18 @@
+ 		this.selectionDragged = false;
+ 	}
+ 
++	private outsideModal({ x, y }: { x: number; y: number }): boolean {
++		const modal = this.inputModal();
++		if (!modal) return false;
++		const bounds = modal.bounds;
++		return !bounds || x < bounds.col || y < bounds.row || x >= bounds.col + bounds.width || y >= bounds.row + bounds.height;
++	}
++
+ 	private handleMouseEvent(raw: SgrMouseEvent): void {
++		if (this.outsideModal(raw)) {
++			this.clearComponentMouseGesture();
++			return;
++		}
+ 		const isMotion = (raw.button & 32) !== 0;
+ 		const type: TuiMouseEvent["type"] = raw.release
+ 			? "release"

@@ -17,7 +17,7 @@ Tool results and completion notices use the shared custom cards and theme.
 The dock shows one compact Jobs summary, clickable to reveal up to five task names and their outcomes. Ctrl+O shows all
 jobs, including acknowledged history, and restores the local view when folded.
 Acknowledged results disappear from the dock and Rex metadata, not history.
-Automatic follow-up results remain working until consumed by the next turn. Select a job in `/jobs`, click an expanded dock row, or enter `/logs <id>` to read its log. Up/Down, Page Up/Down and Home/End scroll the log; Escape or Enter closes it. Expanded receipts retain the file path after the session's live job IDs expire.
+Automatic follow-up results remain working until consumed by the next turn. Select a job in `/jobs`, click an expanded dock row, or enter `/logs <id>` to read its log. The log opens at the latest output, with the job outcome pinned above the snapshot. Scroll with the wheel, arrows, Page Up/Down or Home/End. Escape closes the inspector from either screen. Enter returns to the selected row in `/jobs`, or closes a log opened directly. Click the dock’s `+N more` row to browse all jobs. Expanded receipts retain the file path after the session's live job IDs expire.
 Log views are bounded snapshots, not a live tail. Model-facing output and
 completion delivery are unchanged.
 

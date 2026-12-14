@@ -169,3 +169,54 @@ console.log("Both TUI modes defer hidden permission input until the inspector cl
   assert.equal(ui.getFocusedComponent(), main);
 }
 console.log("Side-panel mouse focus, independent keyboard routing and nested modal protection passed");
+
+// A side panel uses its handle for Alt+B. Neither that shortcut nor an exposed
+// strip of its content may take input from a log or a newer capturing dialog.
+if (process.argv[3]) {
+  const { taskPanel } = await import(new URL("./bg-ui.ts", pathToFileURL(process.argv[3])));
+  const ui = new TuiAltScreen({ columns: 90, rows: 30, write() {}, hideCursor() {}, showCursor() {} });
+  ui.requestRender = () => {};
+  const { registerBtw } = await import(new URL("./btw.ts", pathToFileURL(process.argv[3])));
+  const { SessionManager } = await load("@earendil-works/pi-coding-agent/dist/index.js");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = mkdtempSync(join(tmpdir(), "btw-log-stack-"));
+  try {
+    const main = { render: () => ["main draft"], invalidate() {}, getText: () => "main draft" };
+    const host = Object.assign(Object.create(InteractiveMode.prototype), { editor: main, ui, keybindings: {}, extensionOverlays: new Map(), nextBlockingOverlayId: 0, programStatus: { setBlocked() {} } });
+    const ctx = { cwd, sessionManager: SessionManager.create(cwd, cwd), mode: "tui", ui: {
+      ...host.createExtensionUIContext(), getInputDockHeight: () => 4, notify(message) { assert.fail(message); },
+    } };
+    let btw;
+    registerBtw({ registerCommand(_name, command) { btw = command; }, on() {}, appendEntry() {} });
+    ui.setFocus(main);
+    const opened = btw.handler("new", ctx);
+    await flush();
+    const side = ui.getFocusedComponent();
+    assert.notEqual(side, main);
+    ui.handleTerminalInput("side draft");
+    const theme = { fg: (_, text) => text, bold: text => text };
+    const log = taskPanel("Logs · test", ["output"], [], theme, { height: () => 30, repaint() {} }, () => inspector.hide());
+    const inspector = ui.showOverlay(log, { width: "90%", anchor: "center", modalInput: true });
+    const paint = () => ui.compositeOverlays(Array(30).fill(""), 90, 30);
+    const click = (x, y) => { ui.handleTerminalInput(`\x1b[<0;${x};${y}M`); ui.handleTerminalInput(`\x1b[<0;${x};${y}m`); };
+    paint(); click(2, 2);
+    assert.equal(ui.getFocusedComponent(), log, "an exposed part of /btw must not take the click");
+    ui.handleTerminalInput("\x1b[<64;2;2M"); ui.handleTerminalInput("\x1bb");
+    assert.equal(ui.getFocusedComponent(), log, "Alt+B must not raise /btw over the inspector");
+    assert(side.render(90).join("\n").includes("side draft"));
+    const nested = { render: () => ["other popup"], invalidate() {}, handleInput(key) { if (key === "\x1b") other.hide(); } };
+    const other = ui.showOverlay(nested, { width: 20, anchor: "center" });
+    paint(); inspector.focus(); click(2, 2); ui.handleTerminalInput("\x1bb");
+    assert.equal(ui.getFocusedComponent(), nested);
+    ui.handleTerminalInput("\x1b"); assert.equal(ui.getFocusedComponent(), log);
+    ui.handleTerminalInput("\x1b"); assert.equal(ui.getFocusedComponent(), side);
+    assert(side.render(90).join("\n").includes("side draft"));
+    ui.handleTerminalInput("s");
+    assert(side.render(90).join("\n").includes("side drafts"));
+    ui.handleTerminalInput("\x1b"); await opened;
+    assert.equal(ui.getFocusedComponent(), main);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+  console.log("Escape closes the nested dialog, then the job log, preserving the /btw draft and focus");
+}

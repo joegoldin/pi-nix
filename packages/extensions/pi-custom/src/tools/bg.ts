@@ -18,7 +18,7 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { activityKey, reportActivity, type ActivityStatus } from "../program-status.ts";
-import { taskNotification, taskPanel, taskLog, taskWidget } from "./bg-ui.ts";
+import { jobsPanel, taskNotification, taskOutcome, taskPanel, taskLog, taskWidget } from "./bg-ui.ts";
 import {
 	formatLogs,
 	formatNotification,
@@ -413,31 +413,47 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		return task ? taskNotification(task, theme, options.expanded, tasks.has(task.id)) : { render: () => [String(message.content)], invalidate() {} };
 	});
 
-	async function showLog(t: Task, ctx: ExtensionContext, bytes?: number) {
+	const overlay = { overlay: true, overlayOptions: { width: "90%", anchor: "center", modalInput: true } } as const;
+	async function showLog(t: Task, ctx: ExtensionContext, bytes?: number, back = false) {
 		try {
 			const { text, total, read } = readLog(t, clampBytes(bytes), true);
 			const output = formatLogs(text, total, read, true, t.outputPath);
 			if (ctx.mode !== "tui") return ctx.ui.notify(output, "info");
 			const log = stripTerminalSequences(text).replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").split("\n");
-			await ctx.ui.custom<void>((tui, theme, _keys, done) => taskPanel(`Logs · ${stripTerminalSequences(t.name).replace(/\s+/g, " ")}`, () => [
-				taskLog(snapshot(t), theme, true),
-				...(read < total ? [`Last ${formatSize(read)} of ${formatSize(total)}`] : []),
-				...(text ? log : ["(no output yet)"]),
-			], theme, () => tui.terminal.rows, () => tui.requestRender(), done), { overlay: true, overlayOptions: { width: "90%", anchor: "center" } });
+			const job = snapshot(t);
+			if (log.at(-1) === "") log.pop();
+			return await ctx.ui.custom<"back" | "close">((tui, theme, _keys, done) => taskPanel(`Logs · ${stripTerminalSequences(job.name).replace(/\s+/g, " ")}`,
+				log.length ? log : ["(no output yet)"], [
+					`${taskOutcome(job, theme)} · Snapshot${read < total ? ` · Last ${formatSize(read)} of ${formatSize(total)}` : ""}`,
+					taskLog(job, theme, true),
+				], theme, { height: () => tui.terminal.rows, repaint: () => tui.requestRender() }, () => done("close"), back ? () => done("back") : undefined), overlay);
 		} catch (err) { ctx.ui.notify((err as Error).message, "error"); }
+	}
+
+	async function showJobs(ctx: ExtensionContext) {
+		const jobs = list().reverse();
+		for (const t of jobs) if (t.status !== "running") seen.add(t.id);
+		refreshStatus();
+		if (!ctx.hasUI || !jobs.length) return ctx.ui.notify(formatSnapshotList(jobs), "info");
+		if (ctx.mode !== "tui") {
+			const labels = jobs.map(t => `${stripTerminalSequences(t.name).replace(/\s+/g, " ")} · ${t.status[0].toUpperCase() + t.status.slice(1)} · ${t.id}`);
+			const choice = await ctx.ui.select("Jobs · Select a job to inspect its logs", labels);
+			if (choice !== undefined) await showLog(jobs[labels.indexOf(choice)]!, ctx);
+			return;
+		}
+		let selected: string | undefined;
+		for (;;) {
+			const id = await ctx.ui.custom<string | undefined>((tui, theme, _keys, done) => jobsPanel(jobs.map(snapshot), selected, theme,
+				{ height: () => tui.terminal.rows, repaint: () => tui.requestRender() }, done), overlay);
+			if (id === undefined) return;
+			selected = id;
+			if (await showLog(jobs.find(job => job.id === id)!, ctx, undefined, true) === "close") return;
+		}
 	}
 
 	pi.registerCommand("jobs", {
 		description: "Inspect background jobs and open their logs",
-		handler: async (_args, ctx) => {
-			const jobs = list().reverse();
-			for (const t of jobs) if (t.status !== "running") seen.add(t.id);
-			refreshStatus();
-			if (!ctx.hasUI || !jobs.length) return ctx.ui.notify(formatSnapshotList(jobs), "info");
-			const labels = jobs.map(t => `${stripTerminalSequences(t.name).replace(/\s+/g, " ")} · ${t.status[0].toUpperCase() + t.status.slice(1)} · ${t.id}`);
-			const choice = await ctx.ui.select("Jobs · Select a job to inspect its logs", labels);
-			if (choice !== undefined) await showLog(jobs[labels.indexOf(choice)]!, ctx);
-		},
+		handler: (_args, ctx) => showJobs(ctx),
 	});
 
 	pi.registerCommand("logs", {
@@ -482,7 +498,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		ctx.ui.setStatus(STATUS_KEY, undefined);
 		if (ctx.mode === "tui") ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => {
 			repaint = () => tui.requestRender();
-			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint, id => { const t = tasks.get(id); if (t) void showLog(t, ctx); });
+			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint, id => { const t = tasks.get(id); if (t) void showLog(t, ctx); }, () => { void showJobs(ctx); });
 		}, { placement: "belowEditor" });
 		refreshStatus();
 	});

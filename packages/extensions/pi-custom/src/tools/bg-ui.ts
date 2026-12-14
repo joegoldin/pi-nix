@@ -1,5 +1,5 @@
 import { fileLink } from "../ui/file-link.ts";
-import { getKeybindings, matchesKey, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { getKeybindings, isKeyRelease, matchesKey, SelectList, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { layoutCard, type CardModel, type UiTheme } from "../ui/card.ts";
 import { Framed } from "../ui/frame.ts";
 import type { TaskSnapshot, TaskStatus } from "./bg-format.ts";
@@ -43,12 +43,14 @@ export function taskNotification(task: TaskSnapshot, theme: UiTheme, expanded: b
 }
 
 /** Show one summary, with job names and outcomes on demand. */
-export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string>, theme: UiTheme, expanded: () => boolean, repaint: () => void, inspect?: (id: string) => void) {
+export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string>, theme: UiTheme, expanded: () => boolean, repaint: () => void, inspect?: (id: string) => void, browse?: () => void) {
 	let open = false;
+	let moreRow = -1;
 	let rowIds: string[] = [];
 	return {
 		render(width: number): string[] {
 			rowIds = [];
+			moreRow = -1;
 			const full = expanded();
 			const visible = tasks().filter(task => full || task.status === "running" || !seen.has(task.id));
 			if (!visible.length) return [];
@@ -61,7 +63,10 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 				const chosen = full ? visible : visible.slice(0, 5);
 				rowIds = chosen.map(task => task.id);
 				for (const [index, task] of chosen.entries()) rows.push(theme.fg("dim", index === chosen.length - 1 ? "└─ " : "├─ ") + taskLabel(task, theme));
-				if (chosen.length < visible.length) rows.push(theme.fg("dim", `   +${visible.length - chosen.length} more · /jobs`));
+				if (chosen.length < visible.length) {
+					moreRow = rows.length;
+					rows.push(theme.fg("accent", `   +${visible.length - chosen.length} more · /jobs`));
+				}
 			}
 			return rows.map(row => truncateToWidth(row, width, "…"));
 		},
@@ -69,6 +74,8 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 			if (event.type !== "click" || event.button !== "left") return;
 			const id = rowIds[event.y - 1];
 			if (id && inspect) { inspect(id); return { handled: true }; }
+			if (event.y === moreRow && browse) { browse(); return { handled: true }; }
+			if (event.y !== 0) return;
 			open = !open;
 			repaint();
 			return { handled: true, render: true };
@@ -77,31 +84,96 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 	};
 }
 
-/** The same framed, keyboard-driven surface as /context and /ui. */
-export function taskPanel(title: string, rows: () => string[], theme: UiTheme, height: () => number, repaint: () => void, close: () => void): Framed {
+type SelectAction = "up" | "down" | "pageUp" | "pageDown" | "confirm" | "cancel";
+function hint(actions: SelectAction[], label: string): string {
+	const keys = actions.map(action => getKeybindings().getKeys(`tui.select.${action}`)[0]).filter(Boolean);
+	return keys.length ? `${keys.join("/")} ${label}` : "";
+}
+
+function closeHint(): string {
+	const key = getKeybindings().getKeys("tui.select.cancel")[0];
+	return `${key && key !== "escape" ? `Esc/${key}` : "Esc"} Close`;
+}
+
+interface PanelControls {
+	height(): number;
+	repaint(): void;
+}
+
+export function taskPanel(title: string, output: string[], heading: string[], theme: UiTheme, controls: PanelControls, close: () => void, back?: () => void) {
 	const kb = getKeybindings();
 	let top = 0;
+	let wrappedWidth = -1;
+	let lines: string[] = [];
 	let max = 0;
 	let page = 1;
-	return new Framed({
+	let atEnd = true;
+	function move(to: number) {
+		top = Math.max(0, Math.min(max, to));
+		atEnd = top === max;
+		controls.repaint();
+	}
+	const frame = new Framed({
 		render(width) {
-			const lines = rows().flatMap(line => wrapTextWithAnsi(line, Math.max(1, width)));
-			page = Math.max(1, height() - 6);
+			if (wrappedWidth !== width) {
+				lines = output.flatMap(line => wrapTextWithAnsi(line, Math.max(1, width)));
+				wrappedWidth = width;
+			}
+			const hints = [closeHint(), back ? hint(["confirm"], "Back") : "", hint(["up", "down"], "Scroll"), hint(["pageUp", "pageDown"], "Page"), "Home First", "End Latest"].filter(Boolean).join(" · ");
+			const footer = wrapTextWithAnsi(hints, Math.max(1, width)).slice(0, Math.max(1, controls.height() - heading.length - 6));
+			page = Math.max(1, controls.height() - heading.length - footer.length - 5);
 			max = Math.max(0, lines.length - page);
-			top = Math.min(top, max);
-			const closeKey = kb.getKeys("tui.select.cancel")[0] ?? kb.getKeys("tui.select.confirm")[0];
-			return [...lines.slice(top, top + page), theme.fg("dim", `${top + 1}–${Math.min(lines.length, top + page)}/${lines.length}${closeKey ? ` · ${closeKey} Close` : ""}`)];
+			top = atEnd ? max : Math.min(top, max);
+			return [...heading, ...lines.slice(top, top + page), theme.fg("dim", `${top + 1}–${Math.min(lines.length, top + page)}/${lines.length}`), ...footer.map(line => theme.fg("dim", line))];
 		},
 		handleInput(data) {
-			if (kb.matches(data, "tui.select.cancel") || kb.matches(data, "tui.select.confirm")) return close();
-			if (kb.matches(data, "tui.select.up")) top = Math.max(0, top - 1);
-			else if (kb.matches(data, "tui.select.down")) top = Math.min(max, top + 1);
-			else if (kb.matches(data, "tui.select.pageUp")) top = Math.max(0, top - page);
-			else if (kb.matches(data, "tui.select.pageDown")) top = Math.min(max, top + page);
-			else if (matchesKey(data, "home")) top = 0;
-			else if (matchesKey(data, "end")) top = max;
-			repaint();
+			if (isKeyRelease(data)) return;
+			if (matchesKey(data, "escape") || kb.matches(data, "tui.select.cancel")) return close();
+			if (kb.matches(data, "tui.select.confirm")) return (back ?? close)();
+			if (kb.matches(data, "tui.select.up")) move(top - 1);
+			else if (kb.matches(data, "tui.select.down")) move(top + 1);
+			else if (kb.matches(data, "tui.select.pageUp")) move(top - page);
+			else if (kb.matches(data, "tui.select.pageDown")) move(top + page);
+			else if (matchesKey(data, "home")) move(0);
+			else if (matchesKey(data, "end")) move(max);
 		},
 		invalidate() {},
 	}, title, theme, "borderMuted", false, "customMessageLabel");
+	return Object.assign(frame, { handleMouse(event: TuiMouseEvent) {
+		if (event.type !== "wheel" || !event.wheelDelta) return;
+		move(top + event.wheelDelta);
+		return { handled: true, render: true };
+	} });
+}
+
+export function jobsPanel(jobs: TaskSnapshot[], selected: string | undefined, theme: UiTheme, controls: PanelControls, done: (id?: string) => void) {
+	const items = jobs.map(task => ({ value: task.id, label: taskLabel(task, theme) }));
+	let list: SelectList;
+	let capacity = 0;
+	const frame = new Framed({
+		render(width) {
+			const footer = wrapTextWithAnsi([closeHint(), hint(["confirm"], "Logs"), hint(["up", "down"], "Select")].filter(Boolean).join(" · "), Math.max(1, width));
+			const room = Math.max(1, controls.height() - footer.length - 5);
+			if (capacity !== room) {
+				selected = list?.getSelectedItem()?.value ?? selected;
+				list = new SelectList(items, room, { selectedPrefix: text => theme.bold(text), selectedText: text => theme.bold(text), description: text => text, scrollInfo: text => theme.fg("dim", text), noMatch: text => text });
+				list.setSelectedIndex(items.findIndex(item => item.value === selected));
+				list.onSelect = item => done(item.value);
+				list.onCancel = () => done();
+				capacity = room;
+			}
+			return [...list.render(width), ...footer.map(line => theme.fg("dim", line))];
+		},
+		handleInput(data) {
+			if (isKeyRelease(data)) return;
+			if (matchesKey(data, "escape")) return done();
+			list?.handleInput(data);
+			controls.repaint();
+		},
+		invalidate() {},
+	}, "Jobs", theme, "borderMuted", false, "customMessageLabel");
+	return Object.assign(frame, { handleMouse(event: TuiMouseEvent) {
+		if (event.y < 1) return;
+		return list?.handleMouse({ ...event, y: event.y - 1 });
+	} });
 }
