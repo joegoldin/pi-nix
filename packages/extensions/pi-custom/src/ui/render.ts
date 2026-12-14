@@ -312,6 +312,7 @@ class LiveCard {
 			);
 			if (blocked) {
 				const reason = textOf(record?.result);
+				delete model.foldedPreview;
 				model.summary = theme.fg("error", "Tool did not run");
 				model.body = reason.split("\n");
 			}
@@ -327,14 +328,14 @@ class LiveCard {
 			mode: config.toolMode === "compact" ? "compact" : "on",
 			expanded: singleton || (record?.expanded ?? this.context.expanded),
 			collapsedLines: config.collapsedLines,
-			expandedLines: config.expandedLines,
+			expandedLines: plain.foldedPreview !== undefined ? Infinity : config.expandedLines,
 			// Set below: it shows only beside hidden rows, which a card with
 			// nothing more to show has none of.
 			expandHint: "",
 		};
 		// A card with nothing more to show stays folded: no panel, no lighting
 		// up under the pointer, and a click on it is not passed on.
-		this.opens = singleton || opens(plain, layout, this.theme, innerWidth);
+		this.opens = singleton || plain.foldedPreview !== undefined || opens(plain, layout, this.theme, innerWidth);
 		layout.expanded &&= this.opens;
 		layout.hovered = this.opens && (this.deps.hover?.isHovered(`${singleton ? "run" : "card"}:${this.context.toolCallId}`) ?? false);
 		layout.background = layout.hovered ? backgrounds.hover : layout.expanded || inPanel ? backgrounds.panel : undefined;

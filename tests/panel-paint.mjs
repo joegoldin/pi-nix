@@ -9,7 +9,7 @@ const { InteractiveMode } = await load(`${mode}/interactive-mode.js`);
 const { AssistantMessageComponent } = await load(`${mode}/components/assistant-message.js`);
 const { Container, Text, visibleWidth } = await load(`${modules}/@earendil-works/pi-tui/dist/index.js`);
 const { Framed } = await load(`${custom}/ui/frame.ts`);
-const { messageLines } = await load(`${custom}/intercom/render.ts`);
+const { messageComponent } = await load(`${custom}/intercom/render.ts`);
 const { Framed: Permission } = await load(permission);
 const content = { render: () => ["Plain text"], invalidate() {} };
 const peer = { from: { id: "test", name: "Rae" }, message: { content: { text: "Plain text" } } };
@@ -101,10 +101,16 @@ for (const [name, background] of [["dark", { r: 29, g: 32, b: 33 }], ["light", {
       assert(rows.some(row => row.includes("╰")) && rows.length > lastHeight);
       lastHeight = rows.length;
     }
+    const receipt = messageComponent(peer, { expanded:false }, theme);
+    for (const width of [22,54,100]) {
+      const rows = receipt.render(width);
+      assert.equal(rows.length, 2);
+      assert(rows.every(row => visibleWidth(row) <= width));
+      assert(rows[0].includes("Intercom") && rows[1].includes("Plain text"));
+    }
     for (const [title, role, draw] of [
       ["Shared", "accent", w => new Framed(content, "Shared", theme).render(w)],
       ["Permission", "warning", w => new Permission(content, "Permission", theme).render(w)],
-      ["Rae", "customMessageLabel", w => messageLines(peer, w, true, theme)],
       ["Shell", "borderMuted", w => shell.render(w)],
       ["Keyboard shortcuts", "mdLink", w => guide.render(w)],
       ["Result · Partial", "warning", w => {

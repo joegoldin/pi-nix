@@ -219,10 +219,10 @@ describe("other tools", () => {
 });
 
 describe("intercom card", () => {
-	it("names the action and target, and drops the markdown bold", () => {
+	it("keeps the message preview separate from its full reply", () => {
 		const card = buildCard(done("intercom", { action: "ask", to: "beta", message: "what is 2+2?" }, "**Reply from beta:**\n4"), deps);
-		expect([card.title, card.target, card.detail, card.summary]).toEqual(["Intercom", "ask → beta", "what is 2+2?", "Reply from beta:"]);
-		expect(card.body).toEqual(["4"]);
+		expect([card.title, card.target, card.foldedPreview]).toEqual(["Intercom", "ask → beta", "what is 2+2?"]);
+		expect(card.body).toEqual(["what is 2+2?", "**Reply from beta:**", "4"]);
 	});
 
 	it("summarises a roster by its peer count", () => {

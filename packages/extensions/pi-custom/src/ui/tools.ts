@@ -6,6 +6,7 @@
 // than a raw argument dump. Tools that ship their own renderers keep them; that
 // decision lives in render.ts, not here.
 
+import { outboundReceipt, receiptModel } from "../intercom/render.ts";
 import { statSync } from "node:fs";
 import { basename, relative, isAbsolute } from "node:path";
 import type { CardModel, CardState, UiTheme } from "./card.ts";
@@ -437,11 +438,11 @@ function intercomCard(input: CardInput, deps: CardDeps): CardModel {
 	const { theme } = deps;
 	const action = str(input.args.action) ?? "intercom";
 	const to = str(input.args.to)?.trim() || str(input.args.cwd)?.trim();
-	const message = str(input.args.message);
+	const receipt = outboundReceipt(input.args, stateOf(input), textOf(input.result));
+	if (receipt) return receiptModel(receipt, theme);
 	const model: CardModel = {
 		title: "Intercom",
 		target: to ? `${action} → ${to}` : action,
-		detail: message ? oneLine(message, 60) : undefined,
 		state: stateOf(input),
 	};
 	if (model.state === "pending") return model;

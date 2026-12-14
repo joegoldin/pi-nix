@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/compat";
 import { createAgentSession, DefaultResourceLoader, initTheme, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { projectBranch, registerChatView } from "./chat-session.ts";
 import { registerWorkResult } from "./work-result.ts";
@@ -110,4 +111,39 @@ test("only explicitly referenced bounded screenshots render", () => {
 	expect(chatScreenshot(turn, "other", screenshot, theme)).toBeUndefined();
 	expect(chatScreenshot(turn, "quote", new Uint8Array(4), theme)).toBeUndefined();
 	expect(chatScreenshot(turn, "quote", screenshot, theme)?.render(30).length).toBeGreaterThan(0);
+});
+
+
+test("chat replays both directions as bounded expandable peer cards, even before the first prompt", async () => {
+	initTheme("dark");
+	const manager = SessionManager.inMemory();
+	const body = "Checking the terminal.\n" + "資料 ".repeat(65) + "END_OF_MESSAGE";
+	manager.appendCustomMessageEntry("intercom_message", "unrendered envelope", true,
+		{ from: { id: "worker", name: "Rae" }, message: { content: { text: body } } });
+	manager.appendMessage({ role: "user", content: "Please reply", timestamp: 0 });
+	manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", name: "intercom", id: "call", arguments: { action: "send", to: "Rae", message: body } }] } as never);
+	manager.appendMessage({ role: "toolResult", toolCallId: "call", toolName: "intercom", content: [{ type: "text", text: opaque }], timestamp: 0, isError: false });
+	let start!: Function, projection: any;
+	registerChatView({ on: (event: string, fn: Function) => { if (event === "session_start") start = fn; }, registerCommand() {}, registerShortcut() {} } as never, { chatView: "chat" });
+	const identity = (s: string) => s;
+	start({}, { mode: "tui", cwd: process.cwd(), sessionManager: manager, ui: { setChatProjection(factory: Function) {
+		projection = factory({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: identity, italic: identity });
+	} } });
+	for (const width of [24, 54, 140]) {
+		const rows: string[] = projection.render(width);
+		expect(rows.every(row => visibleWidth(row) <= width)).toBe(true);
+		expect(rows.filter(row => row.includes("Intercom"))).toHaveLength(2);
+		expect(rows.filter(row => row.includes("⎿") && row.includes("…"))).toHaveLength(2);
+		expect(rows.join("\n")).not.toContain(opaque);
+		for (const direction of ["receive", "send"]) {
+			const click = () => {
+				const frame: string[] = projection.render(width);
+				const y = frame.findIndex(line => line.includes(`Intercom(${direction}`));
+				expect(y).toBeGreaterThanOrEqual(0);
+				projection.handleMouse({ type: "click", button: "left", x: 3, y, width, height: frame.length });
+			};
+			click(); expect(projection.render(width).join("\n")).toContain("END_OF_MESSAGE");
+			click(); expect(projection.render(width).join("\n")).not.toContain("END_OF_MESSAGE");
+		}
+	}
 });

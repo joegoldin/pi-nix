@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir, getMarkdownTheme, parseSkillBlock, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, truncateToWidth, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { inboundReceipt, outboundReceipt, receiptComponent, type InboundDetails, type PeerReceipt } from "../intercom/render.ts";
 import { skillBanner, skillDocument, skillModel, skillPlain, skillReadPath } from "../ui/skill-card.ts";
 import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply } from "./chat-view.ts";
 
@@ -11,7 +12,8 @@ interface Claim { entryId: string; result?: DisplayReply }
 type Step = ChatTurn["activity"][number] & { runningLabel?: string; heading?: boolean };
 type SkillUse = { path: string; name: string; body: string };
 type ToolResult = Extract<Extract<SessionEntry, { type: "message" }>["message"], { role: "toolResult" }>;
-interface Projected extends ChatTurn { entryId?: string; claimed?: boolean; skill?: SkillUse; activity: Step[] }
+type ChatReceipt = { id: string; receipt: PeerReceipt; afterReply: boolean };
+interface Projected extends ChatTurn { receipts?: ChatReceipt[]; entryId?: string; claimed?: boolean; skill?: SkillUse; activity: Step[] }
 const textOnly = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.filter(b => b.type === "text").map(b => b.text).join("\n");
 const oneLine = (text: string) => plain(text).replace(/\s+/g, " ").trim();
 const toolLabels: Record<string, [running: string, done: string]> = {
@@ -43,7 +45,15 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 	const turns: Projected[] = [];
 	const replies = new Map<string, { turn: Projected; text: string }>();
 	const tools = new Map<string, { step: Step; skill?: string }>();
+	const sent = new Map<string, PeerReceipt>();
 	function finishTool(result: ToolResult) {
+		const receipt = sent.get(result.toolCallId);
+		if (receipt) {
+			receipt.state = result.isError ? "error" : "success";
+			// Chat does not expose raw tool results or send peer traffic to synthesis.
+			if (result.isError) receipt.preview = "Delivery failed · see full view";
+			return;
+		}
 		const call = tools.get(result.toolCallId);
 		if (!call) return;
 		const { step, skill } = call;
@@ -69,6 +79,12 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 				if (m.stopReason === "error" || m.stopReason === "aborted") current.reply = m.stopReason === "error" ? "The turn failed. See full view for details." : "Cancelled.";
 				addHeadings(current, thinkingHeadings(m.content), false);
 				for (const b of m.content) if (b.type === "toolCall") {
+					const receipt = b.name === "intercom" && outboundReceipt(b.arguments, "pending");
+					if (receipt) {
+						(current.receipts ??= []).push({ id: b.id, receipt, afterReply: current.reply !== undefined });
+						sent.set(b.id, receipt);
+						continue;
+					}
 					const name = oneLine(b.name).replaceAll("_", " ");
 					const [runningLabel, label] = Object.hasOwn(toolLabels, b.name) ? toolLabels[b.name] : [`Using ${name} to continue the task`, `Ran ${name}`];
 					const fact: Step = { turnId: current.turnId, label, runningLabel, state: "running" };
@@ -79,6 +95,14 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 					tools.set(b.id, { step: fact, skill });
 				}
 			} else if (m.role === "toolResult") finishTool(m);
+		} else if (entry.type === "custom_message" && entry.customType === "intercom_message" && entry.display) {
+			const details = entry.details as InboundDetails | undefined;
+			if (typeof details?.from?.id !== "string" || typeof details.message?.content?.text !== "string") continue;
+			if (!current) {
+				current = { turnId: entry.id, question: "", activity: [], idle: true };
+				turns.push(current);
+			}
+			(current.receipts ??= []).push({ id: entry.id, receipt: inboundReceipt(details), afterReply: current.reply !== undefined });
 		} else if ((entry.type === "custom_message" && entry.customType === MARK) || (entry.type === "custom" && entry.customType === RECORD)) {
 			const record = (entry.type === "custom" ? entry.data : entry.details) as Claim | undefined;
 			const match = record && replies.get(record.entryId);
@@ -150,6 +174,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	let expanded: string | undefined;
 	let openProcess: string | undefined;
 	let openSkill: string | undefined;
+	let openReceipt: string | undefined;
 	let streaming: string[] = [];
 	let repaint: (() => void) | undefined;
 	let root: (Container & { entryTarget?(id: string): Component | undefined }) | undefined;
@@ -198,6 +223,17 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 				root.addChild(question);
 				targets.set(turn.turnId, question);
 			}
+			const showReceipts = (afterReply: boolean) => {
+				for (const item of turn.receipts ?? []) {
+					if (item.afterReply !== afterReply) continue;
+					const card = receiptComponent(item.receipt, { expanded: openReceipt === item.id, toggleExpanded() {
+						openReceipt = openReceipt === item.id ? undefined : item.id;
+						refresh(ctx);
+					} }, themeRef);
+					root!.addChild(card); targets.set(item.id, card);
+				}
+			};
+			showReceipts(false);
 			if (turn.reply !== undefined) {
 				const { answer, details } = splitChatReply(turn.reply);
 				const component = new Markdown(answer, 1, 1, markdown);
@@ -215,6 +251,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 					if (open) root.addChild(new Markdown(details, 1, 0, markdown));
 				}
 			}
+			showReceipts(true);
 			const rows = processRows(turn, themeRef, openProcess === turn.turnId, () => processToggle(ctx, turn.turnId), text => {
 				if (!loader) loader = new ProcessLoader(tui, t => themeRef.fg("accent", t), t => themeRef.fg("muted", t), text);
 				else if (phase !== text) loader.setMessage(text);
@@ -249,7 +286,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	const key = settings.chatShortcut ?? "alt+shift+c";
 	if (typeof key === "string" && /^(?:(?:ctrl|alt|shift)\+)+[a-z0-9]$/.test(key)) pi.registerShortcut(key as KeyId, { description: "Toggle chat view", ifAvailable: true, handler: toggle });
 	pi.on("session_start", (_e, ctx) => {
-		enabled = settings.chatView === "chat"; openSkill = openProcess = expanded = undefined; apply(ctx); polishLatest(ctx);
+		enabled = settings.chatView === "chat"; openReceipt = openSkill = openProcess = expanded = undefined; apply(ctx); polishLatest(ctx);
 		if (ctx.mode === "tui") unsubscribe = ctx.ui.onEditorInput?.(data => {
 			if (!enabled) return;
 			if (pending && !live && matchesKey(data, "escape")) { pending.abort.abort(); return { consume: true }; }
@@ -269,12 +306,13 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 		if (event.message.role === "assistant") streaming = [];
 		// Pi persists this event after extensions return; include the just-finished result now.
 		if (event.message.role === "toolResult") refresh(ctx, event.message);
+		if (event.message.role === "custom" && event.message.customType === "intercom_message") refresh(ctx);
 	});
 	pi.on("tool_execution_start", (_e, ctx) => refresh(ctx));
 	pi.on("turn_end", (_e, ctx) => refresh(ctx));
 	pi.on("agent_settled", (_e, ctx) => { live = false; streaming = []; openProcess = undefined; refresh(ctx); polishLatest(ctx); });
 	const cancel = () => { pending?.abort.abort(); pending = undefined; };
-	pi.on("session_tree", (_e, ctx) => { cancel(); live = false; streaming = []; openSkill = openProcess = expanded = undefined; refresh(ctx); });
+	pi.on("session_tree", (_e, ctx) => { cancel(); live = false; streaming = []; openReceipt = openSkill = openProcess = expanded = undefined; refresh(ctx); });
 	pi.on("session_shutdown", () => { cancel(); stopLoader(); unsubscribe?.(); unsubscribe = undefined; root = undefined; tuiRef = undefined; repaint = undefined; targets.clear(); });
 
 	async function polish(entryId: string, ctx: ExtensionContext) {

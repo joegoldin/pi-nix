@@ -38,6 +38,8 @@ export interface CardModel {
 	state: CardState;
 	/** One themed line describing the result. */
 	summary?: string;
+	/** A two-row folded receipt. Clip both the peer heading and preview to actual terminal columns. */
+	foldedPreview?: string;
 	/** A dedicated preview row in place of the usual body and line count. */
 	collapsedSummary?: (width: number) => string;
 	/** Themed timing kept out of the compact summary. */
@@ -163,6 +165,13 @@ function layoutRows(model: CardModel, layout: CardLayout, theme: UiTheme, w: num
 		}
 		return placed;
 	};
+
+	if (!layout.expanded && model.foldedPreview !== undefined) {
+		const title = fit(header(model, theme), w);
+		const gutter = w > BODY_GUTTER ? ELBOW_PREFIX : "";
+		const preview = fit(model.foldedPreview, Math.min(88, w - visibleWidth(gutter)));
+		return [...place("", "", title, 2), ...place(gutter, "", preview)];
+	}
 
 	if (!layout.expanded && model.collapsedSummary) {
 		const hint = layout.expandHint;

@@ -1,12 +1,6 @@
-// How an inbound peer message is drawn: a rounded box headed by who sent it.
-//
-// Collapsed (the default) it shows one line of the body and the reply hint;
-// clicking or ctrl+o expands it to the whole body. Messages recorded by pi-intercom carry
-// a SessionInfo as `from` instead of a PeerRef; both have the fields read
-// here, so old sessions still draw.
-
-import { type Component, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { panelPaint } from "../ui/panel-paint.ts";
+// Inbound custom messages and outbound tool calls share the same receipt, including on replay.
+import { stripTerminalSequences, type Component } from "@earendil-works/pi-tui";
+import { CardComponent, type CardModel, type CardState, type UiTheme } from "../ui/card.ts";
 import type { Message } from "./broker/types.ts";
 
 export interface InboundDetails {
@@ -14,57 +8,57 @@ export interface InboundDetails {
 	message: Message;
 	replyCommand?: string;
 	bodyText?: string;
+	check?: string;
 }
 
-interface Theme {
-	fg(slot: string, text: string): string;
-}
+const clean = (text: string) => stripTerminalSequences(text).replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "").replaceAll("\t", "    ");
+const flat = (text: string) => clean(text).replace(/\s+/g, " ").trim();
 
-export function senderLabel(from: InboundDetails["from"]): string {
-	const name = from.name || from.id.slice(0, 8);
-	return from.transport === "claude" ? `${name} · Claude Code` : name;
-}
+export interface PeerReceipt { label: string; text: string; state: CardState; notes?: string[]; preview?: string }
 
-export function messageComponent(details: InboundDetails, options: { expanded: boolean; toggleExpanded?: () => void }, theme: Theme): Component {
-	return {
-		render: (width) => messageLines(details, width, !options.expanded, theme),
-		invalidate() {},
-		handleMouse(event) {
-			if (event.type !== "click" || event.button !== "left" || !options.toggleExpanded) return undefined;
-			options.toggleExpanded();
-			return { handled: true };
-		},
+export function receiptModel(receipt: PeerReceipt, theme: UiTheme): CardModel {
+	return { title: "Intercom", target: flat(receipt.label), state: receipt.state,
+		foldedPreview: theme.fg(receipt.state === "error" ? "error" : "toolOutput", flat(receipt.preview || receipt.text) || "…"),
+		body: [...clean(receipt.text).split("\n"), ...(receipt.notes ?? []).flatMap(note => clean(note).split("\n").map(line => theme.fg("muted", line)))],
 	};
 }
 
-export function messageLines(details: InboundDetails, width: number, collapsed: boolean, theme: Theme): string[] {
-	const sender = senderLabel(details.from);
-	if (width < 3) return [truncateToWidth(`From ${sender}`, width)];
-	const inner = Math.max(1, width - 2);
-	const where = details.from.cwd ? ` (${details.from.cwd})` : "";
-	const title = truncateToWidth(` From: ${sender}${where} `, inner, "");
-	const paint = panelPaint(theme, "customMessageLabel");
-	const lines = [paint.rule("╭") + paint.title(title) + paint.rule(`${"─".repeat(Math.max(0, inner - visibleWidth(title)))}╮`)];
-	const row = (content: string): string => {
-		const text = truncateToWidth(content, inner, "");
-		return paint.rule("│") + paint.body(text + " ".repeat(Math.max(0, inner - visibleWidth(text)))) + paint.rule("│");
-	};
-	const body = details.bodyText || details.message.content.text;
-	const { replyTo, expectsReply, content } = details.message;
+export function outboundReceipt(args: Record<string, unknown>, state: CardState, result?: string): PeerReceipt | undefined {
+	const { action, message, to, cwd, replyTo } = args;
+	if (typeof action !== "string" || !["send", "ask", "reply", "complete", "handover"].includes(action) || typeof message !== "string") return;
+	const peer = [to, cwd, replyTo].find(value => typeof value === "string" && value);
+	const count = Array.isArray(args.attachments) ? args.attachments.length : 0;
+	const notes = count ? [`${count} attachment${count === 1 ? "" : "s"}`] : [];
+	if (result) notes.push(result);
+	return { label: peer ? `${action} → ${peer}` : `${action} →`, state, text: message,
+		preview: state === "error" ? result || "Delivery failed" : undefined, notes };
+}
+
+export function inboundReceipt(details: InboundDetails): PeerReceipt {
+	const { from, message, replyCommand } = details;
+	const sender = from.name || from.id.slice(0, 8);
+	const kind = message.expectsReply ? "ask" : message.replyTo ? "reply" : "receive";
 	const notes: string[] = [];
-	if (details.replyCommand) notes.push(`To reply: ${details.replyCommand}`);
-	if (content.attachments?.length) notes.push(`${content.attachments.length} attachment${content.attachments.length === 1 ? "" : "s"}`);
-	if (replyTo && !expectsReply) notes.push(`Reply to ${replyTo.slice(0, 8)}`);
-	if (collapsed) {
-		lines.push(row(theme.fg("text", body.replace(/\s+/g, " ").trim())));
-		if (notes.length) lines.push(row(theme.fg("dim", ` ${notes.join(" · ")}`)));
-	} else {
-		for (const line of wrapTextWithAnsi(body, inner)) lines.push(row(theme.fg("text", line)));
-		if (notes.length) {
-			lines.push(row(""));
-			for (const note of notes) for (const line of wrapTextWithAnsi(theme.fg("dim", ` ${note}`), inner)) lines.push(row(line));
-		}
-	}
-	lines.push(paint.rule(`╰${"─".repeat(inner)}╯`));
-	return lines;
+	if (details.check) notes.push(details.check);
+	if (from.cwd) notes.push(from.cwd);
+	if (replyCommand) notes.push(`To reply: ${replyCommand}`);
+	if (message.replyTo) notes.push(`Reply to ${message.replyTo.slice(0, 8)}`);
+	const count = message.content.attachments?.length;
+	if (count) notes.push(`${count} attachment${count === 1 ? "" : "s"}`);
+	return { label: `${kind} ← ${sender}${from.transport === "claude" ? " · Claude Code" : ""}`, state: "success",
+		text: details.bodyText || message.content.text, preview: message.content.text, notes };
+}
+
+export function receiptComponent(receipt: PeerReceipt, options: { expanded: boolean; toggleExpanded?: () => void }, theme: UiTheme): Component {
+	return Object.assign(new CardComponent(receiptModel(receipt, theme), { mode: "on", expanded: options.expanded,
+		collapsedLines: 0, expandedLines: Infinity, expandHint: "" }, theme), {
+		handleMouse(event: Parameters<NonNullable<Component["handleMouse"]>>[0]) {
+			if (event.type !== "click" || event.button !== "left" || !options.toggleExpanded) return;
+			options.toggleExpanded(); return { handled: true, render: true };
+		},
+	});
+}
+
+export function messageComponent(details: InboundDetails, options: { expanded: boolean; toggleExpanded?: () => void }, theme: UiTheme): Component {
+	return receiptComponent(inboundReceipt(details), options, theme);
 }
