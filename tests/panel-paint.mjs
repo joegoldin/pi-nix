@@ -7,7 +7,7 @@ const { getMarkdownTheme, setTerminalColors, setThemeInstance, loadThemeFromPath
 const { BashExecutionComponent } = await load(`${mode}/components/bash-execution.js`);
 const { InteractiveMode } = await load(`${mode}/interactive-mode.js`);
 const { AssistantMessageComponent } = await load(`${mode}/components/assistant-message.js`);
-const { visibleWidth } = await load(`${modules}/@earendil-works/pi-tui/dist/index.js`);
+const { Container, Text, visibleWidth } = await load(`${modules}/@earendil-works/pi-tui/dist/index.js`);
 const { Framed } = await load(`${custom}/ui/frame.ts`);
 const { messageLines } = await load(`${custom}/intercom/render.ts`);
 const { Framed: Permission } = await load(permission);
@@ -75,6 +75,18 @@ for (const [name, background] of [["dark", { r: 29, g: 32, b: 33 }], ["light", {
     assert(running.length > firstHeight && running.some(row => row.includes("Third chunk")) && running.some(row => row.includes("╰")), "Shell grows before completion");
     shell.setComplete(0, false);
     assert.equal(header(800), header(1040), "finished Shell must not animate");
+    // Bolt #339: the writable output field is not the mounted display. Copy must follow the latter too.
+    const mounted = shell.contentContainer;
+    const replacement = new Container();
+    shell.contentContainer = replacement;
+    shell.appendOutput("\nreplacement-only output");
+    shell.addChild(new Text("extension row", 0, 0));
+    const framed = shell.renderShared(54).join("\n");
+    assert.match(framed, /Third chunk/);
+    assert.match(framed, /extension row/);
+    assert.doesNotMatch(framed, /replacement-only output/);
+    assert.match(replacement.render(52).join("\n"), /replacement-only output/);
+    assert.equal(shell.getSelectionLayout().component, mounted);
     // Streaming alone is not a Result classification. Never flash a provisional box around ordinary prose.
     const plain = new AssistantMessageComponent(), marked = new AssistantMessageComponent();
     marked.setWorkResult("Result");

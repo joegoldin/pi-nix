@@ -8,15 +8,21 @@
  	type Component,
  	Container,
  	LiveLineArray,
-@@ -151,6 +153,7 @@
+@@ -151,6 +153,13 @@
  	private markdownTheme: MarkdownTheme;
  	private hiddenThinkingLabel: string;
  	private outputPad: number;
 +	private resultTitle?: string;
++	private compactedFrames?: { start: number; height: number }[];
++
++	getCompactedResultFrame(row: number, width: number) {
++		if (this.compacted?.width === width) return this.compactedFrames?.find(f => row >= f.start && row < f.start + f.height);
++		return undefined;
++	}
  	private markdownTransformers: readonly MarkdownTransformer[];
  	private lastMessage?: AssistantMessage;
  	private hasToolCalls = false;
-@@ -301,6 +304,36 @@
+@@ -301,6 +310,36 @@
  		if (this.lastMessage) {
  			this.updateContent(this.lastMessage);
  		}
@@ -53,7 +59,34 @@
  	}
  
  	setOutputPad(padding: number): void {
-@@ -676,12 +709,12 @@
+@@ -416,6 +455,26 @@
+ 			!last.current
+ 		) {
+ 			return false;
++		}
++		// A Result can still be a scroll destination after compaction drops its children.
++		// Keep only the spans, not the frame, Markdown component or rendered layout.
++		if (this.resultTitle) {
++			this.compactedFrames = [];
++			for (let offset = 0; offset < last.live.lines.length;) {
++				const child = this.getRenderedChildAt(offset, last.width);
++				if (!child) break;
++				if (child.component === this.content) {
++					for (let y = 0; y < child.height;) {
++						const part = this.content.getRenderedChildAt(y, last.width);
++						if (!part) break;
++						if ("isResultFrame" in part.component && part.component.isResultFrame === true) {
++							this.compactedFrames.push({ start: child.start + part.start, height: part.height });
++						}
++						y = part.start + part.height;
++					}
++				}
++				offset = child.start + child.height;
++			}
+ 		}
+ 		this.compacted = { width: last.width, live: last.live, shared: last.shared };
+ 		this.lastRendered = undefined;
+@@ -676,12 +735,12 @@
  			} else if (part.kind === "text") {
  				const text = part.text;
  				this.content.addChild(
@@ -68,7 +101,7 @@
  								transform: createMarkdownTransform(
  									"assistant",
  									() => this.isStreaming,
-@@ -691,7 +724,7 @@
+@@ -691,7 +750,7 @@
  								),
  								complete: !this.isStreaming,
  							}),
@@ -313,7 +346,7 @@
  		return text.length === 0 ? undefined : text;
  	}
  
-@@ -2018,6 +2071,23 @@
+@@ -2018,6 +2071,28 @@
  		return /^\x1b\[<\d+;\d+;\d+[Mm]$/.test(data) || (data.length === 6 && data.startsWith("\x1b[M"));
  	}
  
@@ -321,8 +354,13 @@
 +	private resultFrameAt(component: Component | undefined, row: number, width: number) {
 +		let start = 0, inResult = false;
 +		while (component instanceof Container) {
-+			if (this.resultTargets.has(component)) inResult = true;
-+			else if (component.render !== Container.prototype.render) return undefined;
++			if (this.resultTargets.has(component)) {
++				inResult = true;
++				const retained = (component as Container & {
++					getCompactedResultFrame?(row: number, width: number): {start: number; height: number} | undefined;
++				}).getCompactedResultFrame?.(row - start, width);
++				if (retained) return { start: start + retained.start, height: retained.height };
++			} else if (component.render !== Container.prototype.render) return undefined;
 +			const child = component.getRenderedChildAt(row - start, width);
 +			if (!child) return undefined;
 +			start += child.start;
@@ -337,7 +375,7 @@
  	/** Whether `data` may act on the viewport: any mouse event, or a viewport key (VIEWPORT_KEYS). */
  	private isViewportInput(data: string): boolean {
  		if (this.isMouseSequence(data)) return true;
-@@ -2028,20 +2098,27 @@
+@@ -2028,20 +2103,27 @@
  	private compositeScrollToEndIndicator(screen: string[], layout: LayoutFrame, width: number): string[] {
  		this.scrollToEndIndicatorRect = undefined;
  		const scrollView = layout.primaryScrollView ?? this.implicitScrollView;
@@ -368,7 +406,7 @@
  		const labelWidth = visibleWidth(label);
  		const column = clip.x + Math.floor((clip.width - labelWidth) / 2);
  		const rightEdge = scrollbarColumn ?? clip.x + clip.width;
-@@ -2051,7 +2128,7 @@
+@@ -2051,7 +2133,7 @@
  		if (textWidth === 0) return screen;
  		const result = [...screen];
  		result[row] = compositeTuiLine(result[row] ?? "", text, column, textWidth, width);

@@ -17,10 +17,11 @@
  import { keyHint, keyText } from "./keybinding-hints.ts";
  import { truncateToVisualLines } from "./visual-truncate.ts";
  
-@@ -45,21 +44,21 @@
+@@ -45,22 +44,24 @@
  	/** `dim` marks `!!` commands, whose output is excluded from the model context. */
  	private readonly colorKey: "dim" | "bashMode";
  	private outputPad: number;
++	private readonly mountedContent: Container;
 +	private selectionLayout?: {
 +		component: Container;
 +		width: number;
@@ -46,9 +47,11 @@
 -
 -		// Content container (holds dynamic content between borders)
  		this.content = new Container();
++		this.mountedContent = this.content;
  		this.addChild(this.content);
  
-@@ -70,10 +69,37 @@
+ 		this.loader = new Loader(
+@@ -70,10 +71,39 @@
  			`Running... (${keyText("app.interrupt")} to cancel)`, // Plain text for loader
  		);
  
@@ -67,7 +70,9 @@
 +		const framed = width >= 4;
 +		const inset = framed ? 1 : 0;
 +		const innerWidth = width - 2 * inset;
-+		const body = this.contentContainer.render(innerWidth);
++		if (this.displayDirty) this.updateDisplay();
++		// Draw mounted children, even if an extension redirected subsequent output to another container.
++		const body = super.renderShared(innerWidth);
 +		const lines = [""];
 +		if (framed) {
 +			const live = this.status === "running";
@@ -85,12 +90,12 @@
 +			lines.push(...body);
 +		}
 +		// Copy the native content at its original width, not the decoration around it.
-+		this.selectionLayout = { component: this.contentContainer, width: innerWidth, outerWidth: width, lines, left: inset, top: 1 + inset, bottom: inset };
++		this.selectionLayout = { component: this.mountedContent, width: innerWidth, outerWidth: width, lines, left: inset, top: 1 + inset, bottom: inset };
 +		return lines;
  	}
  
  	/**
-@@ -113,7 +139,7 @@
+@@ -113,7 +143,7 @@
  
  	override renderShared(width: number): string[] {
  		if (this.displayDirty) this.updateDisplay();

@@ -5,6 +5,7 @@
   pkgs,
   self,
   jail-nix,
+  src,
 }:
 let
   args = { inherit pkgs self jail-nix; };
@@ -12,6 +13,7 @@ in
 {
   smoke = import ./smoke-test.nix args;
   builders = import ./lib-test.nix args;
+  upstream-parity = import ./upstream-parity.nix { inherit pkgs self src; };
   bolt-rpc = import ./bolt-rpc.nix args;
   bolt-profile = import ./bolt-profile.nix args;
   extensions = import ./extensions-test.nix args;

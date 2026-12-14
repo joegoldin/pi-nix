@@ -72,7 +72,7 @@ const user = { role: "user", content: "source", timestamp: 1 };
 const result = { role: "toolResult", toolCallId: "call", content: [], timestamp: 2 };
 const mode = Object.assign(Object.create(InteractiveMode.prototype), {
  renderer: tui, ui: tui, chatViewport: viewport, chatContainer: chat,
- messageComponents: new WeakMap([[user, target]]), historyTools: new Map([["call", target]]),
+ rowEntries: new WeakMap([[target, user], [first, "call"]]), workResultTitles: new WeakMap(),
 });
 const entries = [{ id: "user", type: "message", message: user }, { id: "tool", type: "message", message: result }];
 Object.defineProperty(mode, "sessionManager", { value: { getBranch: () => entries } });
@@ -91,7 +91,7 @@ mode.getMarkdownThemeWithSettings = () => getMarkdownTheme();
 mode.getMarkdownTransformers = () => [];
 mode.addMessageToChat(renderedUser);
 entries.push({ id: "rendered", type: "message", message: renderedUser });
-assert.ok(mode.messageComponents.get(renderedUser));
+assert.ok(mode.rowForEntry(renderedUser));
 tui.currentLayout = renderLayoutFrame(viewport.root, 140, 24, () => {});
 assert.equal(mode.scrollToSessionEntry("rendered"), true);
 assert.equal(focus.focused, true);
@@ -128,6 +128,33 @@ console.log("sidebar: layout, resize visibility, dock width, source navigation, 
 // Drive the packaged fullscreen compositor and SGR mouse path, including a table inside a Result frame.
 const { AssistantMessageComponent } = await load("@earendil-works/pi-coding-agent/dist/modes/interactive/components/assistant-message.js");
 const { stripTerminalSequences } = await load("@earendil-works/pi-tui/dist/utils.js");
+// Replayed replies start as unmaterialized factories. A receipt must not build them just to attach its label.
+const restored = Object.assign(Object.create(InteractiveMode.prototype), {
+  chatContainer: new TranscriptContainer(), rowEntries: new WeakMap(), workResultTitles: new WeakMap(),
+  pendingTools: new Map(), renderer: tui, ui: tui, getMarkdownThemeWithSettings: getMarkdownTheme,
+  getMarkdownTransformers: () => [], outputPad: 1,
+});
+const batch = Array.from({length: 32}, (_, i) => ({role: "assistant", content: [{type: "text", text: `Saved reply ${i}`}]}));
+Object.defineProperty(restored, "session", {value: {isStreaming: false, isCompacting: false}});
+Object.defineProperty(restored, "sessionManager", {value: {getEntry: () => ({type: "message", message: batch[0]})}});
+for (const message of batch) restored.addMessageToChat(message, {defer: true});
+restored.addMessageToChat({role: "custom", customType: "pi-custom:work-result", details: {entryId: "saved", assessment: "Succeeded"}});
+assert.equal(restored.chatContainer.mountedRows.length, 0);
+restored.chatContainer.completeNow();
+const before = batch.map(message => restored.rowForEntry(message));
+assert.match(before[0].render(60).join("\n"), /Result · Succeeded/);
+for (const row of before) row.renderLive(60);
+const relocated = new Promise(resolve => { restored.ui = {requestRender: resolve}; });
+restored.scheduleTranscriptCompaction();
+restored.transcriptCompactionTimer.ref();
+await Promise.race([relocated, new Promise((_, reject) => setTimeout(() => reject(Error("no relocation")), 3000).unref())]);
+for (const [i, message] of batch.entries()) {
+  const current = restored.rowForEntry(message);
+  assert.notEqual(current, before[i]);
+  assert.equal(current, restored.chatContainer.mountedRows[i]);
+  assert(current.isCompacted(), "updating navigation must not thaw a relocated row");
+}
+assert.match(restored.rowForEntry(batch[0]).render(48).join("\n"), /Result · Succeeded/);
 const transcript = new Container(), view = new ScrollView(transcript, { primary: true, follow: "end" });
 let output = "";
 const display = { ...terminal, rows: 12, columns: 60, write: data => { output += data; } }, copies = [];
@@ -148,8 +175,12 @@ const mark = (title, text) => {
   return reply;
 };
 const long = Array.from({ length: 36 }, (_, i) => `Line ${i}`).join("\n\n");
-mark("Result", long);
+const firstResult = mark("Result", long);
 assert.match(draw().at(-1), /↑ Result start/);
+assert(firstResult.compact());
+screen.requestRender();
+assert.match(draw().at(-1), /↑ Result start/, "compaction retains the Result jump without retaining the frame tree");
+assert(firstResult.isCompacted());
 transcript.addChild(new Text("A newer message", 0, 0));
 screen.requestRender();
 assert.doesNotMatch(draw().join("\n"), /↑ Result start|↓ Latest/, "the live end must not advertise an older Result");

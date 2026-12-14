@@ -15,6 +15,11 @@ const timestamp = Date.parse("2026-10-19T16:24:00Z");
 const component = new UserMessageComponent("A user message", getMarkdownTheme(), 1, [], undefined, undefined, timestamp);
 const plain = (rows) => rows.map(stripTerminalSequences);
 const rows = component.render(50);
+const shared = component.renderShared(50);
+assert.equal(component.renderShared(50), shared, "Bolt shares unchanged marked rows");
+assert.notEqual(rows, shared, "public render returns a copy, not the shared rows");
+assert.deepEqual(rows, shared);
+assert.equal(shared[0].split("\x1b]133;A;pi=user\x07").length, 2, "repeated renders do not duplicate prompt markers");
 assert(plain(rows)[0].endsWith("4:24 PM "));
 assert(rows[0].startsWith("\x1b]133;A;pi=user\x07"));
 assert(rows.at(-1).startsWith("\x1b]133;B\x07\x1b]133;C\x07"));
@@ -39,7 +44,7 @@ assert(plain(component.render(50))[0].includes("9:24 AM"), "time is local, not f
 process.env.TZ = "UTC";
 for (const text of ["history message", '<skill name="demo" location="/tmp/SKILL.md">\nSkill text\n</skill>\n\nuser guidance']) {
   const ctx = {
-    chatContainer: new Container(), outputPad: 1, messageComponents: new WeakMap(),
+    chatContainer: new Container(), outputPad: 1, rowEntries: new WeakMap(),
     getUserMessageText: () => text,
     getMarkdownThemeWithSettings: getMarkdownTheme,
     getMarkdownTransformers: () => [],
@@ -57,7 +62,7 @@ const continuation = "Continue the active /goal until it is complete:\n\n<goal_o
 const goalMessage = { role: "user", content: continuation, timestamp };
 const goalContext = {
   chatContainer: new Container(), loadedResourcesContainer: new Container(), pendingMessagesContainer: new Container(), outputPad: 1,
-  messageComponents: new WeakMap(), toolOutputExpanded: false, showStatus() {},
+  rowEntries: new WeakMap(), toolOutputExpanded: false, showStatus() {},
   getUserMessageText: () => continuation, getMarkdownThemeWithSettings: getMarkdownTheme,
   getMarkdownTransformers: () => [],
 };

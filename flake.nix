@@ -195,6 +195,7 @@
           # mkPiExtension against this pkgs. The overlay only adds `bun2nix`,
           # so every other check sees the nixpkgs it saw before.
           checks = import ./tests {
+            inherit src;
             pkgs = bunPkgs;
             inherit (inputs) self;
             inherit jail-nix;
