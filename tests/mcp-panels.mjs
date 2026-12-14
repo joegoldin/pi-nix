@@ -7,6 +7,13 @@ const { setTerminalColors, setThemeInstance, loadThemeFromPath } = await load(`$
 const { visibleWidth, stripTerminalSequences } = await load(`${modules}/@earendil-works/pi-tui/dist/index.js`);
 const { createMcpPanel } = await load(`${adapter}/mcp-panel.ts`);
 const { createMcpSetupPanel } = await load(`${adapter}/mcp-setup-panel.ts`);
+const { formatMcpFooterStatus } = await load(`${adapter}/utils.ts`);
+// The idle badge counts connections, not healthy servers: lazy servers can be enabled but idle.
+assert.equal(formatMcpFooterStatus({}, 4, 0, 0), "MCP 0/4");
+assert.equal(formatMcpFooterStatus({}, 4, 2, 3), "MCP 3/4");
+assert.equal(formatMcpFooterStatus({}, 0, 0, 0), undefined);
+assert.equal(formatMcpFooterStatus({settings: {mcpFooterStatus: "off"}}, 4, 0, 1), undefined);
+assert.match(formatMcpFooterStatus({settings: {mcpFooterStatus: "full"}}, 4, 2, 1), /4 servers enabled .*1 connected.*2 disabled/);
 const discovery = { sources: [], imports: [], hostConfigs: [], knownServerPresets: [], conflicts: [], repoPrompt: {}, totalServerCount: 0 };
 const tui = { requestRender() {}, terminal: { rows: 32 } };
 for (const name of ["dark", "light"]) {

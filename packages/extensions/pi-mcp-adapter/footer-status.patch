@@ -1,0 +1,27 @@
+--- a/utils.ts
++++ b/utils.ts
+@@ -526,5 +526,5 @@
+ ): string | undefined {
+   if (enabledCount + disabledCount === 0 || config.settings?.mcpFooterStatus === "off") return undefined;
+-  const footerStatus = config.settings?.mcpFooterStatus ?? "full";
++  const footerStatus = config.settings?.mcpFooterStatus ?? "compact";
+   if (footerStatus === "compact") return `MCP ${connectedCount}/${enabledCount}`;
+ 
+--- a/init.ts
++++ b/init.ts
+@@ -971,5 +971,5 @@
+   const theme = ui.theme;
+   const styledStatus = typeof theme?.fg === "function"
+-    ? theme.fg("accent", footer)
++    ? theme.fg(state.blockedProjectServers?.size ? "warning" : "muted", footer)
+     : footer;
+   ui.setStatus("mcp", styledStatus);
+--- a/index.ts
++++ b/index.ts
+@@ -1781,5 +1781,5 @@
+         const theme = ctx.ui?.theme;
+         const styledStatus = formattedStatus !== undefined && typeof theme?.fg === "function"
+-          ? theme.fg("accent", formattedStatus)
++          ? theme.fg("muted", formattedStatus)
+           : formattedStatus;
+         ctx.ui?.setStatus("mcp", styledStatus);

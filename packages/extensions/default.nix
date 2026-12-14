@@ -43,6 +43,7 @@ let
         ''
         + lib.optionalString (name == "pi-mcp-adapter") ''
           patch -p1 < ${./pi-mcp-adapter/panel-paint.patch}
+          patch -p1 < ${./pi-mcp-adapter/footer-status.patch}
           # Pi credentials must not silently enable model-assisted metadata sharing.
           substituteInPlace semantic-settings.ts --replace-fail \
             ${lib.escapeShellArg "  if (value === undefined) return { ...DEFAULTS, allowedServers: [] };\n  if (value === false)"} \
