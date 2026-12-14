@@ -6,12 +6,12 @@ extends it for the agent stack described in
 `agent-skills/docs/plans/2026-08-18-pi-nix-agent-stack-design.md`.
 
 Upstream provides the packages, the NixOS/Home Manager modules, the jail.nix
-sandbox wiring, and `lib.mkCodingAgent`. This fork adds, all additively:
+sandbox wiring, and `lib.mkCodingAgent`. This fork adds:
 
 | Addition | What it is |
 | --- | --- |
 | `systemPrompt` | `--system-prompt`, which *replaces* pi's default prompt. Upstream's `rules` only appends. |
-| Bun by default | `programs.pi.coding-agent.package` defaults to upstream's `coding-agent-bun`. Set it explicitly to get the npm build back. |
+| Runtime selection | The modules use Bun by default. Set `runtime = "bolt"` to compile Pi with your pinned extensions. |
 | `packages.ext-*` | Ecosystem extensions, fully pinned and built from npm tarballs with `bun2nix`. |
 | `extensionPackages` | Enable a pinned extension by listing its derivation; entrypoints, skills, prompts, and settings follow from its `passthru`. |
 | `statusline` | Wires the [agent-statusline](https://github.com/joegoldin/agent-statusline) pi extension and its config JSON. |
@@ -47,9 +47,33 @@ inputs.pi.inputs.nixpkgs.follows = "nixpkgs";
 nix run github:joegoldin/pi-nix --accept-flake-config
 ```
 
-That runs upstream's `packages.default`, which is the npm build. The Home
-Manager and NixOS modules default to the Bun build instead; `nix run
-github:joegoldin/pi-nix#coding-agent-bun` runs the same binary they install.
+That runs the npm build. For the standalone Bun build, use `nix run
+github:joegoldin/pi-nix#coding-agent-bun`. Neither command loads your Nix module configuration.
+
+## Pi-Bolt
+
+To use [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) with an existing Pi profile, set:
+
+```nix
+programs.pi.coding-agent.runtime = "bolt";
+```
+
+Keep your existing extension and sandbox settings. The module changes the
+executable inside the `pi` launcher. The launcher still writes your configuration
+and applies the Linux jail or macOS Seatbelt profile when enabled. If you set
+`package` explicitly, remove that override to let `runtime` select the executable.
+
+[VERSION.json](VERSION.json) pins Bolt 1.4.9 and its matching Pi 1.10.0. We build
+the SDK and the native executable from the same patched source so an extension
+can use the same Pi APIs in either runtime. The signed Bolt kit supplies the
+compiler settings and training profile. Nix compiles the extensions selected by
+your profile from their store paths and checks that they load without fallback.
+A project-local extension isn’t compiled into that binary.
+
+`coding-agent-bolt` is the base package. For the executable with your extensions,
+build the module’s `boltCandidate`; to test what you’ll actually run, build its
+`installedPackage`. See [the build and test notes](docs/pi-bolt.md) for the
+difference between a factory-load check and a native RPC test.
 
 ## Using fullscreen Pi
 
@@ -121,7 +145,8 @@ This fork adds:
 
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `package` | package | `coding-agent-bun` | Upstream declares this option with `coding-agent` as the default; the fork lowers a `mkDefault` onto it so the Bun build wins. Set it explicitly for the npm build. |
+| `runtime` | `"bun"` or `"bolt"` | `"bun"` | Select the executable for the configured launcher. |
+| `package` | package | Selected by `runtime` | An explicit package overrides the runtime selection. |
 | `systemPrompt` | `null \| lines \| path` | `null` | `--system-prompt`, **replacing** pi's default prompt. Composes with `rules`, which still appends. |
 | `extensionPackages` | `[package]` | `[ ]` | Enable pinned extensions. Entrypoints, skills, prompts, and settings all follow from each derivation's `passthru`. |
 | `statusline.*` | submodule | `{ }` | The shared agent-statusline schema, mounted under pi's namespace. |
