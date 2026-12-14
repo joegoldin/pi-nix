@@ -3,6 +3,12 @@
 This repo is a fork of [lukasl-dev/pi.nix](https://github.com/lukasl-dev/pi.nix),
 kept deliberately additive so upstream can be replayed underneath our changes.
 
+## Update the pins
+
+From this checkout, `nix run .#update` updates Pi, its bundled model data, and the external extensions. For extensions alone use `nix run .#update-extensions`. Review `extensions.json` and the generated dependency files. The updater preserves the `bundled` and `entrypoints` fields: they describe how this flake loads the package. Pi Lens grammars are pinned at build time too, rather than downloaded during a session.
+
+Run `nix flake check -L` before publishing. For a runtime change, also [build the consuming Bolt profile](pi-bolt.md#replacement-gates). Compile success alone doesn’t establish that the host’s permission dialogs or terminal controls still work. The [builders](../lib/) are an interface too: agent-skills uses them for Pi skills, prompts, and plugins.
+
 ## What is ours
 
 Everything below is new; upstream has no file at these paths, so a rebase never
@@ -36,10 +42,7 @@ Our options module otherwise reaches pi's command line through `extraArgs`, `ext
 module definitions, and it overrides the `package` default with `lib.mkDefault`
 rather than editing the declaration.
 
-`packages.default` stays upstream's `coding-agent`, because changing it would
-be a rewrite rather than an insertion. The *module* default is the Bun build;
-`nix run github:joegoldin/pi-nix` still gives you the npm one. Use
-`nix run .#coding-agent-bun` to run the same binary the modules install.
+`packages.default` keeps upstream’s npm `coding-agent`. The module defaults to Bun; `nix run .#coding-agent-bun` selects its executable without the profile settings.
 
 ## Procedure
 

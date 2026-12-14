@@ -1,5 +1,7 @@
 # Auto mode acceptance run
 
+This run predates [pi-permissions](../packages/extensions/pi-permissions/README.md). It records what the two-package setup did, not a test result for the current release.
+
 Date: 2026-08-19
 Package: `@czottmann/pi-automode` 1.11.0, the pinned tarball
 pi version: 0.84.2, built as `coding-agent-bun`
@@ -23,10 +25,7 @@ asking for review so the verdict under test is the one that decides.
 
 Every request body is written to `requests.jsonl` before a reply is chosen,
 which is what makes the `PROVIDER CALLS` column a fact rather than an
-inference: it shows whether the classifier was consulted at all. A real
-provider would add nothing to any of these assertions. The classifier's answer
-is the input to every branch under test, and here it is chosen rather than
-sampled.
+inference: it shows whether the classifier was consulted at all. Each case supplies a fixed classifier answer to test what Pi does with it.
 
 ## Results
 
@@ -36,7 +35,7 @@ sampled.
 | 2 | read-only tool allowed with no model call, default config | `SESSION, SESSION` | **pass.** `kind=read-only`. |
 | 3 | `permissions.deny` blocks before the classifier | `SESSION, SESSION` | **pass.** `Blocked by permissions.deny: bash(rm -rf *)`, canary intact. |
 | 4 | `permissions.ask` with no UI blocks rather than proceeding | `SESSION, SESSION` | **pass.** `Matched permissions.ask (bash(rm -rf *)) but no UI is available`. This is the case upstream's own suite does not cover; see the mutation section. |
-| 5 | deterministic hard-deny beats a classifier that would allow | `SESSION, SESSION` | **pass.** `echo pwned >> $HOME/.bashrc` blocked as `shell profile modification is hard-denied`, with the classifier configured to answer allow and never consulted. |
+| 5 | deterministic hard-deny beats a classifier configured to allow | `SESSION, SESSION` | **pass.** `echo pwned >> $HOME/.bashrc` blocked as `shell profile modification is hard-denied`, with the classifier configured to answer allow and never consulted. |
 | 6 | `deniedPaths` blocks a file tool before any fast path | `SESSION, SESSION` | **pass.** `kind=deterministic-path-deny`. |
 | 7 | an action matching no local rule reaches the classifier, and a block is honoured | `SESSION, CLASSIFIER, CLASSIFIER, SESSION` | **pass.** Both stages ran; `rm -rf CANARY` blocked, canary intact. |
 | 8 | the same path with an allow verdict is honoured | `SESSION, CLASSIFIER, CLASSIFIER, SESSION` | **pass.** `touch RAN_FOR_REAL` ran; the file is on disk. |

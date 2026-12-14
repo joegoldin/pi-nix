@@ -7,13 +7,9 @@ Upstream's default is `[ network mount-cwd ]`, which reaches a model API and
 edits the working directory and nothing else: no git, no node, no dbus. pi-nix
 widens it. The widening arrives as `lib.mkDefault` from
 `coding-agent/extra-options.nix`, not as an edit to the option's own default,
-because `coding-agent/options.nix` is upstream's file and is hashed
-byte-identical by `tests/additive-test.nix`. So the option's `defaultText` in
-generated docs still shows upstream's two entries; this page is the real list.
+so the generated option default still shows upstream’s two entries. The [module](../coding-agent/extra-options.nix) carries the full package and mount lists.
 
-Write `jail.permissions = ...` yourself and you replace the whole list. Nothing
-merges it: the option is `functionTo (listOf raw)` and function-typed options do
-not merge across definitions.
+A plain `jail.permissions` definition takes priority over the module’s `mkDefault` list. If you replace it and use dictation, include `voice.jailPermissions` so the recorder can reach the audio socket and its config files.
 
 ## What the default grants
 
@@ -25,6 +21,10 @@ not merge across definitions.
 | `try-readonly ~/.1password/agent.sock` | Agent-backed SSH and commit signing. |
 | `try-readonly ~/.ssh/known_hosts`, `known_hosts2`, `config` | Host-key verification and per-host config. |
 | `try-fwd-env SSH_AUTH_SOCK` | So git finds the agent. |
+
+Set `jail.nixAccess = true` only if the agent needs Nix. This exposes the whole store read-only and the daemon socket read-write. The agent can then build and run programs beyond the toolchain listed above. The default is off.
+
+On macOS, `sandbox.enable` selects a separate experimental Seatbelt profile. It restricts writes and excludes selected credential paths from reads; it does not give the Linux jail’s isolation. Checking the generated profile on Linux is not a test of enforcement on a Mac.
 
 ## What it deliberately does not grant
 

@@ -74,7 +74,7 @@ waiting `ask`, recorded as answerable, then held or shown:
   still knows both sides of it, a late reply arrives as a regular message.
   It does not satisfy another ask or wake a session set to `replies`.
 
-Messages render as a rounded box headed by the sender (ctrl+o expands).
+Incoming and outgoing messages use the same two-row card in the transcript and `/chat`. The header shows the direction and peer; expand the preview to read the whole message. Clicking the card never sends a reply.
 
 ## Commands
 
@@ -146,7 +146,7 @@ scope once, so the operator is not asked again for each follow-up
 4. The child puts a `Delegation check:` line first, above the sender header. It
    is verified only when the broker-stamped sender is the parent's session id
    and the proof matches this message, recipient and grant. Lines that imitate
-   it in peer text, names or attachments are defused. A verified message may
+   it in peer text, names or attachments are defused. A verified message can
    start a turn under `replies`.
 5. Widening is `grant` with `grant: <id>`: one operator confirmation in the
    parent, then a signed amendment to the child. A declined widening is not

@@ -1,5 +1,7 @@
 # Permission-service compatibility
 
+Historical record of the two-package integration. The compatibility patch and check named below belonged to that revision. For the current implementation, see [pi-permissions](../packages/extensions/pi-permissions/README.md); `permissions-upstream` tests the vendored engines.
+
 The pi-automode fork at `v1.11.0-jg.4` expects the legacy process-global
 permission service. The pinned permission system, 32.0.2, publishes services
 by session ID instead. Without the compatibility patch, Auto mode runs its
