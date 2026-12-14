@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import {
   analyzeBash,
   type BashAnalysis,
@@ -318,9 +318,25 @@ function segmentHardDeny(
           return "irreversible deletion of a user-home expansion is hard-denied";
         }
         const path = shellPathTokenToPath(arg, cwd, shellText);
-        const policyPath = path ? (resolvePathForPolicy(path) ?? path) : undefined;
+        if (!path) continue;
+        const resolved = resolvePathForPolicy(path);
+        let policyPath = resolved;
+        // The sandbox can permit resolving a parent symlink but not statting
+        // its destination's children. Keep the resolved prefix in that case.
+        if (!policyPath) {
+          let prefix = path;
+          const tail: string[] = [];
+          while (!policyPath && dirname(prefix) !== prefix) {
+            tail.unshift(basename(prefix));
+            prefix = dirname(prefix);
+            const parent = resolvePathForPolicy(prefix);
+            if (parent) policyPath = resolve(parent, ...tail);
+          }
+        }
+        policyPath ??= path;
         const policyHome = resolvePathForPolicy(HOME) ?? HOME;
-        if (policyPath && isRootHomeOrSystemPath(policyPath, policyHome)) {
+        if (isRootHomeOrSystemPath(policyPath, policyHome) ||
+          (!resolved && process.platform === "darwin" && SYSTEM_ROOTS.some(root => policyPath.toLowerCase() === root.toLowerCase()))) {
           return "irreversible deletion of home/root/system paths is hard-denied";
         }
       }

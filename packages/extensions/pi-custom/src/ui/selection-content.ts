@@ -3,8 +3,8 @@ import type { FrameSelectionLayout } from "./frame.ts";
 
 export type CopyRow = { line: string; start: number; text: string; owner: object; id: number; before: string; skip?: boolean };
 type Rows = (CopyRow | undefined)[];
-type NativeText = { text: string; paddingX: number; paddingY: number; cachedLines?: string[]; cachedWidth?: number; theme: ConstructorParameters<typeof Markdown>[3]; defaultTextStyle?: ConstructorParameters<typeof Markdown>[4]; options: NonNullable<ConstructorParameters<typeof Markdown>[5]>; cachedTokens?: WeakRef<{ source: string }> };
-const cache = new WeakMap<object, WeakRef<{ lines: string[]; rows: Rows | undefined }>>();
+type NativeText = { text: string; paddingX: number; paddingY: number; cachedLines?: string[]; cachedWidth?: number; live?: { text?: string; width?: number; array: { lines: string[]; revision: number } }; theme: ConstructorParameters<typeof Markdown>[3]; defaultTextStyle?: ConstructorParameters<typeof Markdown>[4]; options: NonNullable<ConstructorParameters<typeof Markdown>[5]>; cachedTokens?: WeakRef<{ source: string }> };
+const cache = new WeakMap<object, WeakRef<{ lines: string[]; revision?: number; rows: Rows | undefined }>>();
 const plain = (text: string) => stripTerminalSequences(text);
 
 /** Match actual rendered fragments against logical text; never infer wrapping from a full-width row. */
@@ -38,10 +38,12 @@ function textRows(component: Text | Markdown, expectedWidth: number): Rows | und
 	// Pinned native renderer caches provide the exact visible rows. A separate
 	// Markdown instance supplies unwrapped formatting without mutating live layout.
 	const native = component as unknown as NativeText;
-	const lines = native.cachedLines, width = native.cachedWidth;
+	const live = !native.cachedLines && native.live?.text === native.text ? native.live : undefined;
+	const lines = native.cachedLines ?? live?.array.lines, width = live?.width ?? native.cachedWidth;
+	const revision = live?.array.revision;
 	if (!lines || width !== expectedWidth) return;
 	const previous = cache.get(component)?.deref();
-	if (previous?.lines === lines) return previous.rows;
+	if (previous?.lines === lines && previous.revision === revision) return previous.rows;
 	let logical: string[] | undefined;
 	let paddingX = native.paddingX;
 	if (component instanceof Text) {
@@ -60,7 +62,7 @@ function textRows(component: Text | Markdown, expectedWidth: number): Rows | und
 		}
 	}
 	const rows = logical ? mapRows(component, lines, logical, paddingX, native.paddingY) : undefined;
-	cache.set(component, new WeakRef({ lines, rows }));
+	cache.set(component, new WeakRef({ lines, revision, rows }));
 	return rows;
 }
 
@@ -86,7 +88,7 @@ export function contentRows(component: object, width: number): Rows | undefined 
 		});
 	}
 	const native = component as {
-		childLines?: { width: number; children: readonly object[]; parts: readonly (readonly string[])[] };
+		rendered?: { width: number; children: readonly object[]; heights: readonly number[] };
 		paddingX?: number;
 		paddingY?: number;
 		cache?: { lines: readonly string[] };
@@ -98,7 +100,7 @@ export function contentRows(component: object, width: number): Rows | undefined 
 		return [undefined, ...(contentRows(native.selfRenderContainer, width) ?? Array(native.selfRenderHeight).fill(undefined))];
 	}
 	if (!(component instanceof Container) && !(component instanceof Box)) return;
-	const layout = native.childLines;
+	const layout = native.rendered;
 	if (!layout || layout.width !== (component instanceof Box ? Math.max(1, width - native.paddingX! * 2) : width)) return;
 	const rows: Rows = [];
 	const paddingX = component instanceof Box ? native.paddingX! : 0;
@@ -106,7 +108,7 @@ export function contentRows(component: object, width: number): Rows | undefined 
 	for (let i = 0; i < paddingY; i++) rows.push(undefined);
 	for (const [i, child] of layout.children.entries()) {
 		const childRows = contentRows(child, layout.width);
-		for (let row = 0; row < layout.parts[i]!.length; row++) {
+		for (let row = 0; row < layout.heights[i]!; row++) {
 			const source = childRows?.[row];
 			rows.push(source ? { ...source, start: source.start + paddingX, line: native.cache?.lines[rows.length] ?? source.line } : undefined);
 		}

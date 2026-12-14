@@ -17,6 +17,11 @@ assert.ok(!existsSync(join(dataDir, "openai-codex.json")), "retired provider dat
 const provider = "openai";
 const api = "openai-responses";
 const catalog = JSON.parse(readFileSync(join(dataDir, `${provider}.json`), "utf8"))[api];
+const astra = catalog["chat:gpt-6.3-astra"];
+assert.equal(astra?.name, "GPT-6.3 Astra");
+assert.equal(astra.provider, provider);
+assert.equal(astra.api, api);
+assert.equal(astra.thinkingLevelMap.medium, "medium");
 for (const [family, previous, prices] of [
 	["astra", "gpt-6-astra", { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 }],
 	["sol", "gpt-6.1-sol", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
@@ -47,4 +52,4 @@ for (const [family, previous, prices] of [
 		assert.equal(model.compat[key], true, `${provider}/${id} ${key}`);
 	}
 }
-console.log("GPT-6.2 catalog metadata and model-data hashes pass");
+console.log("GPT-6.3 Astra, GPT-6.2 catalog metadata and model-data hashes pass");

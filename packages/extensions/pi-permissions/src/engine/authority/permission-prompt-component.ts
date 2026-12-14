@@ -24,7 +24,7 @@ import {
 } from "../presentation/prompt-notification";
 import type { PromptPayload } from "../presentation/prompt-payload";
 import { Framed } from "../../ui/frame";
-import { beginPermissionStatus } from "../../ui/program-status";
+import { beginPermissionStatus, type PermissionStatusUi } from "../../ui/program-status";
 import { collapsePastedNewlines } from "./bracketed-paste";
 import type { DecisionSource, UserDecisionSurface } from "./decision-source";
 import {
@@ -55,8 +55,8 @@ import {
 /** The subset of the session UI surface the inline dialog needs. */
 export type PermissionPromptUi = Pick<
   ExtensionUIContext,
-  "select" | "input" | "custom" | "getToolsExpanded" | "setToolsExpanded" | "setProgramStatus"
->;
+  "select" | "input" | "getToolsExpanded" | "setToolsExpanded"
+> & PermissionStatusUi;
 
 /** The keybindings surface the dialog consults; only `matches` is read (ISP). */
 type PromptKeybindings = Pick<KeybindingsManager, "matches">;

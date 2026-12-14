@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/extensions/runner.ts
 +++ b/packages/coding-agent/src/core/extensions/runner.ts
-@@ -344,6 +344,7 @@
+@@ -388,6 +388,7 @@
  	setWorkingIndicator: () => {},
  	setHiddenThinkingLabel: () => {},
  	setWidget: () => {},
@@ -8,7 +8,7 @@
  	setSidebar: () => false,
  	scrollToSessionEntry: () => false,
  	setFooter: () => {},
-@@ -705,6 +706,11 @@
+@@ -1049,6 +1050,11 @@
  				const normalizedKey = key.toLowerCase() as KeyId;
  
  				const builtInKeybinding = builtinKeybindings[normalizedKey];
@@ -22,7 +22,7 @@
  						`Extension shortcut '${key}' from ${shortcut.extensionPath} conflicts with built-in shortcut. Skipping.`,
 --- a/packages/coding-agent/src/core/extensions/types.ts
 +++ b/packages/coding-agent/src/core/extensions/types.ts
-@@ -227,6 +227,9 @@
+@@ -244,6 +244,9 @@
  	setSidebar(key: string, factory: ((tui: TUI, theme: Theme) => Component & { dispose?(): void }) | undefined,
  		options?: { width?: number; onVisibilityChange?: (visible: boolean) => void }): boolean;
  
@@ -32,7 +32,7 @@
  	/** Scroll to a rendered entry on the current branch, without changing editor focus. */
  	scrollToSessionEntry(entryId: string): boolean;
  
-@@ -1760,6 +1763,8 @@
+@@ -1841,6 +1844,8 @@
  	registerShortcut(
  		shortcut: KeyId,
  		options: {
@@ -41,7 +41,7 @@
  			description?: string;
  			handler: (ctx: ExtensionContext) => Promise<void> | void;
  		},
-@@ -2172,6 +2177,7 @@
+@@ -2233,6 +2238,7 @@
  }
  
  export interface ExtensionShortcut {
@@ -51,7 +51,19 @@
  	handler: (ctx: ExtensionContext) => Promise<void> | void;
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -1076,7 +1076,7 @@
+@@ -693,8 +693,9 @@
+ 	private chatContainer: TranscriptContainer;
+ 	private chatViewport: ChatViewport | undefined;
+ 	private extensionSidebar: { key: string; component: Component & { dispose?(): void }; options: Parameters<ExtensionUIContext["setSidebar"]>[2] } | undefined;
+-	private messageComponents = new WeakMap<AgentMessage, Component>();
+-	private historyTools = new Map<string, Component>();
++	// Key by row: historical factories and idle relocation must be able to release old components.
++	private rowEntries = new WeakMap<Component, AgentMessage | string>();
++	private workResultTitles = new WeakMap<AgentMessage, string>();
+ 	private documentContainer: Container;
+ 	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
+ 	private fullscreenLayoutRoot: Component | undefined;
+@@ -1313,7 +1314,7 @@
  		}
  		this.renderer = nextUi;
  		const sidebar = this.extensionSidebar;
@@ -60,7 +72,26 @@
  			sidebar?.options?.width, sidebar?.options?.onVisibilityChange);
  		this.options.tuiMode = mode;
  		this.mountInteractiveTui(nextUi, components);
-@@ -2656,16 +2656,35 @@
+@@ -2854,10 +2855,14 @@
+ 			if (compacted.length >= COMPACTED_COLLECT_FIRST) runtimeFullCollection()?.();
+ 			// (A copy in each one's place: what is left of an entry was allocated while the transcript was rendered.)
+ 			for (const i of compacted) {
+-				this.chatContainer.replaceMountedChild(
+-					i,
+-					(children[i] as AssistantMessageComponent | ToolExecutionComponent).compactedCopy(),
+-				);
++				const old = children[i] as AssistantMessageComponent | ToolExecutionComponent;
++				const copy = old.compactedCopy();
++				const key = this.rowEntries.get(old);
++				if (key !== undefined) {
++					this.rowEntries.set(copy, key);
++					if (copy instanceof AssistantMessageComponent && typeof key !== "string") this.restoreWorkResult(copy, key);
++				}
++				this.chatContainer.replaceMountedChild(i, copy);
+ 			}
+ 			// The frame after lays the copies out in place of the entries, which nothing holds then; it draws the same lines.
+ 			this.ui.requestRender();
+@@ -3062,9 +3067,40 @@
  		const component = factory?.(this.ui, theme);
  		this.extensionSidebar?.component.dispose?.();
  		this.extensionSidebar = component ? { key, component, options } : undefined;
@@ -87,18 +118,45 @@
 +			this.documentContainer.addChild(this.chatContainer);
 +		}
 +		this.ui.requestRender();
++	}
++
++	private rowForEntry(key: AgentMessage | string): Component | undefined {
++		for (const row of this.chatContainer.residentChildren) if (this.rowEntries.get(row) === key) return row;
++		return undefined;
++	}
++
++	private restoreWorkResult(row: AssistantMessageComponent, message: AgentMessage): void {
++		const title = this.workResultTitles.get(message);
++		if (!title) return;
++		row.setWorkResult(title);
++		if (this.renderer instanceof TuiAltScreen) this.renderer.setResultTarget(row);
  	}
  
  	private scrollToSessionEntry(id: string): boolean {
- 		if (!(this.renderer instanceof TuiAltScreen)) return false;
+@@ -3072,8 +3108,9 @@
  		const entry = this.sessionManager.getBranch().find(entry => entry.id === id);
  		if (!entry || entry.type !== "message") return false;
+ 		this.chatContainer.completeNow();
 -		const component = entry.message.role === "toolResult"
-+		const component = this.chatProjection ? this.chatProjection.entryTarget?.(id) : entry.message.role === "toolResult"
- 			? this.historyTools.get(entry.message.toolCallId) : this.messageComponents.get(entry.message);
+-			? this.historyTools.get(entry.message.toolCallId) : this.messageComponents.get(entry.message);
++		const component = this.chatProjection ? this.chatProjection.entryTarget?.(id) : this.rowForEntry(
++			entry.message.role === "toolResult" ? entry.message.toolCallId : entry.message,
++		);
  		if (!component || !this.renderer.scrollToComponent(component)) return false;
  		this.renderer.highlightComponent(component, 1400, text => theme.bg("searchMatchBg", text));
-@@ -2740,6 +2759,7 @@
+ 		return true;
+@@ -3085,8 +3122,8 @@
+ 			this.renderer.setResultTarget(undefined);
+ 		}
+ 		clearTranscriptForRebuild(this.renderer, this.chatContainer);
+-		this.messageComponents = new WeakMap();
+-		this.historyTools.clear();
++		this.rowEntries = new WeakMap();
++		this.workResultTitles = new WeakMap();
+ 	}
+ 
+ 	private setExtensionWidget(
+@@ -3147,6 +3184,7 @@
  	}
  
  	private resetExtensionUI(): void {
@@ -106,7 +164,7 @@
  		if (this.extensionDialogs.length > 0) {
  			for (const dialog of this.extensionDialogs) {
  				dialog.component.dispose?.();
-@@ -2780,6 +2800,13 @@
+@@ -3187,6 +3225,13 @@
  	 */
  	private renderWidgets(): void {
  		if (!this.widgetContainerAbove || !this.widgetContainerBelow) return;
@@ -120,7 +178,7 @@
  		this.renderWidgetContainer(this.widgetContainerAbove, this.extensionWidgetsAbove, true, true);
  		this.renderWidgetContainer(this.widgetContainerBelow, this.extensionWidgetsBelow, false, false);
  		this.ui.requestRender();
-@@ -2971,6 +2998,7 @@
+@@ -3453,6 +3498,7 @@
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
  			setSidebar: (key, factory, options) => this.setExtensionSidebar(key, factory, options),
@@ -128,9 +186,72 @@
  			scrollToSessionEntry: id => this.scrollToSessionEntry(id),
  			setFooter: (factory) => this.setExtensionFooter(factory),
  			setHeader: (factory) => this.setExtensionHeader(factory),
+@@ -4408,7 +4454,7 @@
+ 								this.chatContainer.addChild(component);
+ 								this.pendingTools.set(content.id, component);
+ 								changed = true;
+-								this.historyTools.set(content.id, component);
++								this.rowEntries.set(component, content.id);
+ 							} else {
+ 								const component = this.pendingTools.get(content.id);
+ 								// (It requests a render itself when the arguments changed.)
+@@ -4425,7 +4471,7 @@
+ 				if (event.message.role === "user") break;
+ 				if (this.streamingComponent && event.message.role === "assistant") {
+ 					this.streamingMessage = event.message;
+-					this.messageComponents.set(event.message, this.streamingComponent);
++					this.rowEntries.set(this.streamingComponent, event.message);
+ 					let errorMessage: string | undefined;
+ 					if (this.streamingMessage.stopReason === "aborted") {
+ 						const retryAttempt = this.session.retryAttempt;
+@@ -4495,7 +4541,7 @@
+ 					component.setExpanded(this.toolOutputExpanded);
+ 					this.chatContainer.addChild(component);
+ 					this.pendingTools.set(event.toolCallId, component);
+-					this.historyTools.set(event.toolCallId, component);
++					this.rowEntries.set(component, event.toolCallId);
+ 				}
+ 				component.markExecutionStarted();
+ 				this.ui.requestRender();
+@@ -4767,7 +4813,8 @@
+ 		const addRow = (create: () => Component, defer = options?.defer) => {
+ 			const tracked = () => {
+ 				const component = create();
+-				if (!(component instanceof Spacer) && !this.messageComponents.has(message)) this.messageComponents.set(message, component);
++				if (!(component instanceof Spacer)) this.rowEntries.set(component, message);
++				if (component instanceof AssistantMessageComponent) this.restoreWorkResult(component, message);
+ 				return component;
+ 			};
+ 			if (defer) this.chatContainer.addDeferredChild(tracked);
+@@ -4799,12 +4846,12 @@
+ 				if (message.customType === "pi-custom:work-result") {
+ 					const mark = message.details as {entryId?: string; kind?: string; assessment?: string} | undefined;
+ 					const entry = mark?.entryId && this.sessionManager.getEntry(mark.entryId);
+-					const reply = entry && entry.type === "message" ? this.messageComponents.get(entry.message) : undefined;
+-					if (reply instanceof AssistantMessageComponent) {
++					if (entry && entry.type === "message" && entry.message.role === "assistant") {
+ 						const title = mark?.kind === "interim" ? "Interim result" : mark?.kind === "update" ? "Result update" : "Result";
+ 						const verdict = mark?.assessment;
+-						reply.setWorkResult(verdict && ["Succeeded", "Partial", "Failed"].includes(verdict) ? `${title} · ${verdict}` : title);
+-						if (this.renderer instanceof TuiAltScreen) this.renderer.setResultTarget(reply);
++						this.workResultTitles.set(entry.message, verdict && ["Succeeded", "Partial", "Failed"].includes(verdict) ? `${title} · ${verdict}` : title);
++						const reply = this.rowForEntry(entry.message);
++						if (reply instanceof AssistantMessageComponent) this.restoreWorkResult(reply, entry.message);
+ 						return;
+ 					}
+ 				}
+@@ -5019,7 +5066,7 @@
+ 								cwd,
+ 							);
+ 							component.setExpanded(this.toolOutputExpanded);
+-							this.historyTools.set(content.id, component);
++							this.rowEntries.set(component, content.id);
+ 							return component;
+ 						};
+ 						const error = restoredToolError(message, this.session.retryAttempt);
 --- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
 +++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-@@ -221,6 +221,7 @@
+@@ -263,6 +263,7 @@
  			// Custom footer not supported in RPC mode - requires TUI access
  		},
  
@@ -138,3 +259,17 @@
  		setSidebar(): boolean { return false; },
  		scrollToSessionEntry(): boolean { return false; },
  
+--- a/packages/coding-agent/src/extensions/client-ui.ts
++++ b/packages/coding-agent/src/extensions/client-ui.ts
+@@ -12,6 +12,11 @@
+ 	return {
+ 		...dialogs,
+ 		onTerminalInput: () => () => {},
++		onEditorInput: () => () => {},
++		setSidebar: () => false,
++		setChatProjection: () => {},
++		scrollToSessionEntry: () => false,
++		getInputDockHeight: () => 0,
+ 		setStatus: () => {},
+ 		setWorkingMessage: () => {},
+ 		setWorkingVisible: () => {},

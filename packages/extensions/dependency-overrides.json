@@ -9,6 +9,9 @@
     "undici": "8.12.3",
     "zod": "4.6.6"
   },
+  "pi-lens": {
+    "minimatch": "11.0.10"
+  },
   "pi-mcp-adapter": {
     "fast-uri": "3.1.9"
   }

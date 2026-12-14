@@ -121,9 +121,9 @@
     url = "https://registry.npmjs.org/js-yaml/-/js-yaml-5.4.2.tgz";
     hash = "sha512-m+aqu+LwO1O6sIopafj8HUVl5aawITwZQe/yHpMCKjaWBaA/d07B/QdMb3529REftiU+RMMHL3Vlsw3hON7vWg==";
   };
-  "minimatch@11.0.8" = fetchurl {
-    url = "https://registry.npmjs.org/minimatch/-/minimatch-11.0.8.tgz";
-    hash = "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==";
+  "minimatch@11.0.10" = fetchurl {
+    url = "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz";
+    hash = "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==";
   };
   "pidusage@4.0.1" = fetchurl {
     url = "https://registry.npmjs.org/pidusage/-/pidusage-4.0.1.tgz";

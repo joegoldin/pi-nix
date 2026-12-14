@@ -205,6 +205,11 @@ it("linked reviews offer only rechecked scope approval, never an execution bypas
 });
 
 describe("native permission program status", () => {
+	it("keeps the user's refusal when stock Pi has no status reporter", async () => {
+		const { askBeforeBlock } = await import("./block-prompt.ts");
+		const ctx = { ui: { custom: async () => "deny" } };
+		expect(await askBeforeBlock(ctx as never, { toolName: "bash", input: {}, reason: "Review", timeoutSeconds: 30 })).toBe("deny");
+	});
 	it("marks approval waits as permission blockers and clears even when the dialog fails", async () => {
 		const { askBeforeBlock } = await import("./block-prompt.ts");
 		const statuses: any[] = [];

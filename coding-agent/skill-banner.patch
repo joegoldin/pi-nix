@@ -10,13 +10,12 @@
  	private updateDisplay(): void {
  		this.clear();
  		const content = new Container();
--
--		if (this.expanded) {
 +		const renderSkill = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-custom.skillBanner")] as
 +			| ((skill: ParsedSkillBlock, expanded: boolean, colours: typeof theme, body: (width: number) => string[]) => Component)
 +			| undefined;
 +		this.setBgFn(renderSkill ? undefined : text => theme.bg("customMessageBg", text));
-+
+ 
+-		if (this.expanded) {
 +		if (renderSkill) {
 +			const body = this.expanded ? new Markdown(
 +				this.skillBlock.content, 0, 0, this.markdownTheme, undefined,

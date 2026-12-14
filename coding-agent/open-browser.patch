@@ -1,10 +1,12 @@
-diff --git a/packages/coding-agent/src/utils/open-browser.ts b/packages/coding-agent/src/utils/open-browser.ts
 --- a/packages/coding-agent/src/utils/open-browser.ts
 +++ b/packages/coding-agent/src/utils/open-browser.ts
-@@ -1,4 +1,34 @@
+@@ -1,6 +1,37 @@
 -import { spawn } from "node:child_process";
 +import { execFileSync, spawn } from "node:child_process";
++import { realpathSync, statSync } from "node:fs";
 +import { markdownHeadingTarget } from "./markdown-heading-target.ts";
+ import { dirname, extname, isAbsolute, join } from "node:path";
+ import { fileURLToPath } from "node:url";
 +
 +/** Recover the desktop for interactive processes in panes that predate graphical login. */
 +export function getDesktopEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -36,44 +38,52 @@ diff --git a/packages/coding-agent/src/utils/open-browser.ts b/packages/coding-a
 +}
  
  /**
-  * Open a URL or file in the platform browser/default handler.
-@@ -9,6 +39,7 @@
-  * `start` runs, which would make attacker-controlled URLs injectable.
-  */
- export function openBrowser(target: string): void {
-+	target = markdownHeadingTarget(target);
- 	const [cmd, args]: [string, string[]] =
- 		process.platform === "darwin"
- 			? ["open", [target]]
-@@ -21,7 +52,7 @@
- 	// On WSL, xdg-open launches explorer.exe, which fails when the cwd's
- 	// \\wsl.localhost\... path exceeds MAX_PATH (#11592). The target is a URL,
- 	// so no launcher needs pi's cwd.
--	spawn(cmd, args, { stdio: "ignore", detached: true, cwd: "/" })
-+	spawn(cmd, args, { stdio: "ignore", detached: true, cwd: "/", env: getDesktopEnvironment(process.env) })
+  * Windows: files that opening shows rather than runs. Any other local file is shown selected in Explorer instead: a link Pi
+@@ -65,6 +96,17 @@
+ 	} else if (url.protocol === "file:" && !url.hostname && !/%2f/i.test(url.pathname)) {
+ 		// (A file: URL's host "localhost" parses as none; an encoded "/" is a path fileURLToPath() rejects.)
+ 		path = fileURLToPath(url);
++		// Preserve the editor's ?line= convention only for regular Markdown documents.
++		// Resolve links before checking the suffix so a renamed executable is not launched.
++		if (/\.(?:md|markdown)$/i.test(path)) {
++			try {
++				const real = realpathSync(path);
++				const stat = statSync(real);
++				if (/\.(?:md|markdown)$/i.test(real) && stat.isFile() && !(stat.mode & 0o111)) {
++					return { file: darwin ? "open" : "xdg-open", args: [markdownHeadingTarget(url.href)] };
++				}
++			} catch { /* A missing document follows the normal file-manager path. */ }
++		}
+ 	} else {
+ 		return undefined;
+ 	}
+@@ -96,6 +138,7 @@
+ 		stdio: "ignore",
+ 		detached: true,
+ 		cwd: "/",
++		env: getDesktopEnvironment(process.env),
+ 		...(launch.verbatim && { windowsVerbatimArguments: true }),
+ 	})
  		.on("error", () => {})
- 		.unref();
- }
-diff --git a/packages/coding-agent/src/utils/shell.ts b/packages/coding-agent/src/utils/shell.ts
 --- a/packages/coding-agent/src/utils/shell.ts
 +++ b/packages/coding-agent/src/utils/shell.ts
 @@ -2,6 +2,7 @@
- import { delimiter, join, win32 } from "node:path";
+ import { createRequire } from "node:module";
+ import { basename, delimiter, dirname, isAbsolute, join, win32 } from "node:path";
  import { spawn, spawnSync } from "child_process";
- import { getBinDir } from "../config.ts";
 +import { getDesktopEnvironment } from "./open-browser.ts";
+ import { getBinDir } from "../config.ts";
+ import { isProgramFile, windowsPathDirectories } from "./windows-path.ts";
  
- export interface ShellConfig {
- 	shell: string;
-@@ -177,7 +178,7 @@
- 	const updatedPath = hasBinDir ? currentPath : [binDir, currentPath].filter(Boolean).join(delimiter);
+@@ -268,7 +269,7 @@
  
- 	return {
--		...process.env,
-+		...getDesktopEnvironment(process.env),
- 		[pathKey]: updatedPath,
- 	};
- }
+ export function getShellEnv(): NodeJS.ProcessEnv {
+ 	const binDir = getBinDir();
+-	const env = { ...process.env };
++	const env = { ...getDesktopEnvironment(process.env) };
+ 	const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+ 	const currentPath = env[pathKey] ?? "";
+ 	const pathEntries = currentPath.split(delimiter).filter(Boolean);
 --- /dev/null
 +++ b/packages/coding-agent/src/utils/markdown-heading-target.ts
 @@ -0,0 +1,57 @@

@@ -70,9 +70,10 @@
 
           src = pkgs.applyPatches {
             src = pkgs.fetchFromGitHub {
-              owner = "earendil-works";
-              repo = "pi";
-              inherit rev hash;
+              owner = "opensec-git";
+              repo = "Pi-Bolt";
+              rev = current.boltTag;
+              inherit hash;
             };
             patches = [
               ./coding-agent/open-browser.patch
@@ -97,6 +98,7 @@
               ./coding-agent/selection-copy.patch
               ./coding-agent/shell-card-frame.patch
               ./coding-agent/transcript-result.patch
+              ./coding-agent/thinking-display.patch
               ./coding-agent/chat-projection.patch
               ./coding-agent/startup-animation.patch
               ./coding-agent/runtime-dependencies.patch
@@ -153,7 +155,10 @@
             };
             coding-agent-bun = bunPkgs.callPackage ./coding-agent/package-bun.nix {
               inherit src version patch;
+              bolt = coding-agent-bolt;
             };
+
+            coding-agent-bolt = pkgs.callPackage ./coding-agent/bolt-release.nix { sdk = coding-agent-bun; };
 
             docs-md =
               let
@@ -190,6 +195,7 @@
           # mkPiExtension against this pkgs. The overlay only adds `bun2nix`,
           # so every other check sees the nixpkgs it saw before.
           checks = import ./tests {
+            inherit src;
             pkgs = bunPkgs;
             inherit (inputs) self;
             inherit jail-nix;

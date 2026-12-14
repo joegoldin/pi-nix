@@ -41,6 +41,8 @@ let
       done
 
       cp ${../ai/models.generated.ts} packages/ai/src/models.generated.ts
+      # Bolt includes a catalog: replace its data rather than retaining retired providers.
+      rm -rf packages/ai/src/providers/data
       cp -R ${../ai/providers}/. packages/ai/src/providers/
 
       substituteInPlace packages/ai/package.json \

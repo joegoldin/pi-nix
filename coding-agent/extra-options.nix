@@ -25,11 +25,7 @@ let
   # makes it the option default. Taking the sibling here and handing it back
   # through mkDefault is how the fork changes that answer without touching the
   # file that asks the question.
-  #
-  # pi-patches.nix applies this fork's few patches to pi itself on top.
-  coding-agent-bun = import ./pi-patches.nix {
-    inherit lib;
-  } self.packages.${system}.coding-agent-bun;
+  coding-agent-bun = self.packages.${system}.coding-agent-bun;
 
   # The shared schema lives in agent-statusline so claude-nix and pi-nix cannot
   # drift. Each consumer mounts it under its own namespace.
@@ -1502,6 +1498,24 @@ in
       };
     };
 
+    runtime = lib.mkOption {
+      type = lib.types.enum [
+        "bun"
+        "bolt"
+      ];
+      default = "bun";
+      description = "Runtime used by the configured launcher. Bolt compiles the profile ahead of time.";
+    };
+
+    boltCandidate = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = ''
+        Build the native Pi-Bolt candidate with this profile's pinned extensions.
+        This is an isolated build target, not the installed launcher.
+      '';
+    };
+
     installedPackage = lib.mkOption {
       type = lib.types.package;
       internal = true;
@@ -1958,11 +1972,10 @@ in
   };
 
   config = lib.setAttrByPath optionPath {
-    # Everything JavaScript in this stack runs on Bun, pi included. Upstream
-    # builds both and defaults to the npm one; mkDefault flips that answer at
-    # the lowest possible priority, so any explicit `package = ...` from a
-    # consumer still wins and `packages.coding-agent` stays buildable.
-    package = lib.mkDefault (withConfigFiles coding-agent-bun);
+    # Select the executable inside the config writer and platform jail, not instead of them.
+    package = lib.mkDefault (
+      withConfigFiles (if cfg.runtime == "bolt" then cfg.boltCandidate else coding-agent-bun)
+    );
 
     finalSystemPrompt = systemPromptPath;
     finalConfigFiles = configFiles;
@@ -1980,6 +1993,13 @@ in
     autoMode.permissionSystem.configFile = if chainActive then permissionSystemSettings else null;
     sandbox.profile = if sandbox.enable then sandboxProfile else null;
     installedPackage = sandboxedPackage;
+    boltCandidate = self.packages.${system}.coding-agent-bolt.withExtensions {
+      packages = cfg.settings.packages or [ ];
+      extensions =
+        cfg.extensions
+        ++ lib.optional statusline.enable (toString statusline.extension)
+        ++ (cfg.settings.extensions or [ ]);
+    };
 
     environment = lib.mkIf (extraEnv != { }) extraEnv;
 

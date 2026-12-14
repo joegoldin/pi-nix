@@ -158,10 +158,12 @@ test("native SDK streams a turn, executes a read tool, and persists the independ
 	const requests: any[] = [];
 	const sse = (event: string, data: unknown) =>
 		`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-	const server = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		async fetch(request) {
+	// Exercise the SDK's HTTP request and streaming response without opening a sandbox port.
+	const oldFetch = globalThis.fetch;
+	const baseUrl = "http://fixture.invalid";
+	globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init);
+			expect(new URL(request.url).origin).toBe(baseUrl);
 			requests.push(await request.json());
 			const tool = requests.length === 1;
 			const pieces = [
@@ -225,15 +227,13 @@ test("native SDK streams a turn, executes a read tool, and persists the independ
 				}),
 				{ headers: { "content-type": "text/event-stream" } },
 			);
-		},
-	});
+	}, oldFetch);
 	let session: Awaited<ReturnType<typeof createSideRuntime>> | undefined;
 	try {
 		const parent = SessionManager.create(directory, directory);
 		parent.appendMessage({ role: "user", content: "MAIN_ONLY", timestamp: 1 });
 		const before = readFileSync(parent.getSessionFile()!, "utf8");
 		const child = SessionManager.create(directory, directory);
-		const baseUrl = `http://127.0.0.1:${server.port}`;
 		const ctx = {
 			cwd: directory,
 			sessionManager: parent,
@@ -280,7 +280,7 @@ test("native SDK streams a turn, executes a read tool, and persists the independ
 		expect(readFileSync(parent.getSessionFile()!, "utf8")).toBe(before);
 	} finally {
 		if (session) await disposeSideRuntime(session);
-		server.stop(true);
+		globalThis.fetch = oldFetch;
 		if (oldDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = oldDir;
 		if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY;
