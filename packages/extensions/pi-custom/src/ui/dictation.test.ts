@@ -13,6 +13,24 @@ function editor() {
 	return { target, start, interruptions: () => interrupted };
 }
 
+test("the initial meter and first spoken word share one insertion column", () => {
+	for (const prefix of ["", "Done.", "Done. ", "Done.\n", "Done.\n  "]) {
+		const { target, start } = editor();
+		target.setText(prefix);
+		const voice = start();
+		const expected = prefix === "Done." ? "Done. " : prefix;
+		const row = target.render(80).find(line => line.includes("▁"))!;
+		expect(visibleWidth(row.split("▁")[0]!)).toBe(expected.split("\n").at(-1)!.length);
+		expect(target.getText()).toBe(prefix);
+		voice.update({ committed: "", partial: "next", level: 0 });
+		expect(target.getText()).toBe(expected + "next");
+		voice.finish("Next.");
+		expect(target.getText()).toBe(expected + "Next.");
+		target.handleInput("\x1f");
+		expect(target.getText()).toBe(prefix);
+	}
+});
+
 test("dictation uses warm provisional text and a height/colour VU cursor", () => {
 	const { target, start } = editor();
 	const voice = start();

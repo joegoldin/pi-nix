@@ -25,6 +25,28 @@ function select(lines, start = { row: 0, col: 2 }, end = { row: lines.length - 1
   return tui.getActiveSelectionText();
 }
 
+// Drive actual press/motion/release dispatch, not just normalized clipboard bounds.
+function drag(from, to, word = false, lines = ["alpha", "beta", "gamma"]) {
+  const view = new TuiAltScreen({ columns: 24, rows: 3, write() {} });
+  view.requestRender = () => {};
+  view.copyOnSelect = false;
+  view.previousScreen = lines;
+  view.dispatchMouseToLayout = event => event.type === "drag" ? { handled: true, target: { component: {} } } : undefined;
+  const mouse = (button, y, release = false) => view.handleMouseEvent({ button, x: 1, y, release });
+  if (word) { mouse(0, from); mouse(0, from, true); }
+  mouse(0, from);
+  mouse(32, to);
+  const preview = view.applySelection(lines);
+  assert.match(preview[1], /\x1b\[7m/);
+  mouse(0, to, true);
+  assert.deepEqual(view.applySelection(lines), preview);
+  return [preview, view.getActiveSelectionText()];
+}
+assert.deepEqual(drag(0, 2), drag(2, 0));
+assert.deepEqual(drag(0, 2, true), drag(2, 0, true));
+assert.equal(drag(2, 0, true, ["", "beta", "gamma"])[1], "\nbeta\ngamma");
+assert.equal(drag(0, 2, true, ["alpha", "beta", ""])[1], "alpha\nbeta\n");
+
 const url = "https://auth.example.test/authorize?client_id=pi&code_challenge_method=S256&scope=openid%20profile";
 const wrappedUrl = render(new Text(url, 2, 0));
 assert.equal(select(wrappedUrl), url, "soft wrapping must not insert whitespace into URLs");

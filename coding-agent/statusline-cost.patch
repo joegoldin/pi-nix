@@ -1,0 +1,81 @@
+--- a/statusline.ts
++++ b/statusline.ts
+@@ -455,7 +455,9 @@
+ /** The bits of a session entry this extension cares about. */
+ interface MaybeMessageEntry {
+   type?: string;
+-  message?: { role?: string; usage?: PiUsage };
++  provider?: string;
++  modelId?: string;
++  message?: { role?: string; provider?: string; model?: string; usage?: PiUsage };
+ }
+ 
+ /**
+@@ -464,7 +466,7 @@
+  * zero. pi already priced every assistant message from its bundled models
+  * catalogue, so cost is a sum, never a recomputation.
+  */
+-export function sessionTotalsFromEntries(entries: unknown[] | undefined): {
++export function sessionTotalsFromEntries(entries: unknown[] | undefined, active?: PiModel): {
+   costUsd: number;
+   lastUsage?: PiUsage;
+ } {
+@@ -472,16 +474,26 @@
+   let lastUsage: PiUsage | undefined;
+   if (!Array.isArray(entries)) return { costUsd };
+ 
++  // A return to the same model starts a new run, not a per-model lifetime total.
++  let previous: PiModel | undefined;
++  function select(provider?: string, id?: string) {
++    if (!id) return;
++    if (previous && (previous.id !== id || previous.provider !== provider)) costUsd = 0;
++    previous = { provider, id };
++  }
+   for (const raw of entries) {
+     const entry = raw as MaybeMessageEntry;
++    if (entry?.type === "model_change") select(entry.provider, entry.modelId);
+     if (entry?.type !== "message") continue;
+     const message = entry.message;
+     if (message?.role !== "assistant") continue;
++    select(message.provider, message.model);
+     const usage = message.usage;
+     if (!usage) continue;
+     costUsd += num(usage.cost?.total);
+     lastUsage = usage;
+   }
++  select(active?.provider, active?.id);
+   return { costUsd, lastUsage };
+ }
+ 
+@@ -629,13 +641,21 @@
+     state.lastUsage = undefined;
+     syncSession(ctx);
+     try {
+-      const totals = sessionTotalsFromEntries(ctx?.sessionManager?.getBranch?.() as unknown[]);
++      const totals = sessionTotalsFromEntries(ctx?.sessionManager?.getBranch?.(), ctx.model);
+       state.costUsd = totals.costUsd;
+       state.lastUsage = totals.lastUsage;
+     } catch {
+       // a fresh session has nothing to replay
+     }
+     install(ctx);
++    void refresh(ctx);
++  });
++
++  pi.on("model_select", (event: { model: PiModel; previousModel?: PiModel }, ctx: PiExtensionContext) => {
++    const { model, previousModel } = event;
++    if (previousModel && (model.provider !== previousModel.provider || model.id !== previousModel.id)) {
++      state.costUsd = 0;
++    }
+     void refresh(ctx);
+   });
+ 
+@@ -759,7 +779,7 @@
+       inFlight = false;
+       if (pendingRefresh) {
+         pendingRefresh = false;
+-        void refresh(ctx);
++        void refresh(lastCtx ?? ctx);
+       }
+     }
+   }

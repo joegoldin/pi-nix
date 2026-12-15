@@ -660,6 +660,19 @@
  		this.previousScreenWidth = 0;
  		this.previousScreenHeight = 0;
  		this.currentLayout = undefined;
+@@ -1161,6 +1161,12 @@
+ 			return;
+ 		}
+ 
++		// Once text owns the press, a component crossed mid-drag must not
++		// swallow the preview or release on the way back up the screen.
++		if (this.selectionPressActive && (type === "drag" || raw.release) && ((raw.button & 3) === 0 || (raw.release && (raw.button & 3) === 3))) {
++			this.handleSelectionMouseEvent(raw);
++			return;
++		}
+ 		if (this.handleSearchMouseEvent(raw)) return;
+ 
+ 		const overlay = this.dispatchMouseToOverlay(event);
 @@ -1504,12 +1517,15 @@
  		};
  	}
@@ -681,6 +694,17 @@
  	}
  
  	private getWordSelection(point: SelectionPoint): SelectionRange | undefined {
+@@ -1560,7 +1576,8 @@
+ 			return;
+ 		}
+-		const range = this.selectionGranularity === "word" ? this.getWordSelection(point) : this.getLineSelection(point);
+-		if (!range) return;
++		// Empty rows and the margin beyond the last word still move the preview.
++		const range = this.selectionGranularity === "word"
++			? (this.getWordSelection(point) ?? { start: point, end: point }) : this.getLineSelection(point);
+ 		const initial = this.selectionInitialRange;
+ 		const targetBeforeInitial =
+ 			range.start.row < initial.start.row ||
 @@ -1783,24 +1799,31 @@
  	private getActiveSelectionText(): string | undefined {
  		const selection = this.getSelectionBounds();

@@ -946,7 +946,10 @@ in
 
           extension = lib.mkOption {
             type = lib.types.package;
-            default = statuslinePkgs.pi-extension;
+            default = pkgs.applyPatches {
+              src = statuslinePkgs.pi-extension;
+              patches = [ ./statusline-cost.patch ];
+            };
             description = ''
               The agent-statusline pi extension package. Handed to pi as
               `--extension <dir>`; pi reads the `pi` manifest in its

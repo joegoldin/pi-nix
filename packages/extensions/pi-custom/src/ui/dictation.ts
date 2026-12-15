@@ -46,10 +46,11 @@ function clean(text: string): string {
 export function createDictationEditor(Base: DictationBase, colour: DictationColour) {
 	return class DictationEditor extends Base {
 		private dictation?: DictationUpdate & {
-			prefix: string; suffix: string; lastText: string; line: number; col: number;
+			prefix: string; separator: string; suffix: string; lastText: string; line: number; col: number;
 			undoSaved: boolean; onInterrupt(): void; onCancel?(): void;
 		};
 		private drawingDictation = false;
+		private meterGap = 0;
 		private meterColumns = new Map<number, number>();
 		private redraw: () => void;
 		private animation?: ReturnType<typeof setInterval>;
@@ -60,7 +61,8 @@ export function createDictationEditor(Base: DictationBase, colour: DictationColo
 		dictationExcludedColumns(line: number, start: number, length: number): number[] {
 			if (!this.drawingDictation || line !== this.state.cursorLine) return [];
 			const text = this.state.lines[line]!;
-			return [this.state.cursorCol - 1, this.state.cursorCol]
+			const col = this.state.cursorCol;
+			return (this.meterGap ? [col - 1, col] : [col])
 				.filter(col => col >= start && col < start + length)
 				.map(col => visibleWidth(text.slice(start, col)));
 		}
@@ -77,7 +79,9 @@ export function createDictationEditor(Base: DictationBase, colour: DictationColo
 			const { line, col } = this.getCursor();
 			const text = this.getText();
 			const at = this.state.lines.slice(0, line).reduce((n, row) => n + row.length + 1, 0) + col;
-			const state = { committed: "", partial: "", level: 0, prefix: text.slice(0, at), suffix: text.slice(at), lastText: text, line, col, undoSaved: false, onInterrupt, onCancel, processing: false };
+			const prefix = text.slice(0, at);
+			const separator = /\S$/u.test(prefix) ? " " : "";
+			const state = { committed: "", partial: "", level: 0, prefix, separator, suffix: text.slice(at), lastText: text, line, col, undoSaved: false, onInterrupt, onCancel, processing: false };
 			this.dictation = state;
 			this.phase = 0;
 			this.redraw();
@@ -90,7 +94,7 @@ export function createDictationEditor(Base: DictationBase, colour: DictationColo
 				if (state.processing) this.startAnimation();
 				state.level = Number.isFinite(value.level) ? Math.max(0, Math.min(1, value.level)) : 0;
 				const speech = [state.committed, state.partial].filter(Boolean).join(" ");
-				const beforeCursor = state.prefix + speech;
+				const beforeCursor = state.prefix + (speech ? state.separator + speech : "");
 				const next = beforeCursor + state.suffix;
 				if (next !== state.lastText) {
 					if (!state.undoSaved) { this.pushUndoSnapshot(); state.undoSaved = true; }
@@ -175,8 +179,10 @@ export function createDictationEditor(Base: DictationBase, colour: DictationColo
 			const saved = this.state;
 			const lines = [...saved.lines];
 			const line = lines[saved.cursorLine]!;
-			lines[saved.cursorLine] = line.slice(0, saved.cursorCol) + "  " + line.slice(saved.cursorCol);
-			this.state = { ...saved, lines, cursorCol: saved.cursorCol + 1 };
+			const before = line.slice(0, saved.cursorCol);
+			this.meterGap = /\S$/u.test(before) ? 1 : 0;
+			lines[saved.cursorLine] = before + " ".repeat(this.meterGap + 1) + line.slice(saved.cursorCol);
+			this.state = { ...saved, lines, cursorCol: saved.cursorCol + this.meterGap };
 			try { return run(); } finally { this.state = saved; }
 		}
 
@@ -184,7 +190,7 @@ export function createDictationEditor(Base: DictationBase, colour: DictationColo
 			const rows = super.layoutText(width);
 			const state = this.dictation;
 			if (!this.drawingDictation || !state) return rows;
-			const start = state.prefix.length;
+			const start = state.prefix.length + state.separator.length;
 			const end = start + state.committed.length + state.partial.length + (state.committed && state.partial ? 1 : 0);
 			const paint = (text: string, offset: number) => {
 				let result = "", run = "", previous: "provisional" | "shimmer" | undefined;
