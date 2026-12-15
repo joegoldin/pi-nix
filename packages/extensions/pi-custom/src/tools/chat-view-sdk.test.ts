@@ -73,18 +73,18 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 		await session.prompt("Which page has the cheaper delivered price?");
 		expect(activeScreen).toMatch(/Which page has the cheaper delivered price\?[^\n]*\n(?:[^\S\n]*\n)+[^\n]*Using price to continue the task/);
 		expect(activeScreen).not.toContain("Premature");
-		expect(thinkingScreens[0]).toContain("Comparing the delivered prices…");
-		expect(thinkingScreens[1]).toContain("✓ Comparing the delivered prices");
-		expect(thinkingScreens[1]).toContain("Checking what the timeout leaves uncertain…");
-		expect(thinkingScreens[1]).toContain("× Ran price — failed");
-		expect(thinkingScreens[1]).not.toContain("not a public heading");
-		expect(rows(100)).toContain("▸ Process · 3 steps, 1 failed");
-		expect(rows(100)).not.toContain("✓ Comparing");
+		expect(thinkingScreens).toHaveLength(2);
+		for (const screen of thinkingScreens) {
+			expect(screen).toContain("× Ran price — failed");
+			expect(screen).not.toMatch(/Comparing the delivered|Checking what|not a public heading/);
+		}
+		expect(rows(100)).toContain("▸ Process · 1 step, 1 failed");
+		expect(rows(100)).not.toContain("Ran price");
 		await session.prompt("/chat activity");
-		expect(rows(100)).toContain("✓ Comparing the delivered prices");
-		expect(rows(100)).toContain("✓ Checking what the timeout leaves uncertain");
+		expect(rows(100)).toContain("× Ran price — failed");
+		expect(rows(100)).not.toMatch(/Comparing the delivered|Checking what/);
 		await session.prompt("/chat activity");
-		expect(rows(100)).not.toContain("✓ Comparing");
+		expect(rows(100)).not.toContain("Ran price");
 		expect(calls).toBe(3); expect(summaries).toBe(1);
 		const row = projection.render(32).findIndex((s: string) => s.includes("[+ Show details]"));
 		expect(row).toBeGreaterThanOrEqual(0);

@@ -9,7 +9,7 @@ import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply }
 const RECORD = "pi-custom:chat-reply";
 const MARK = "pi-custom:work-result";
 interface Claim { entryId: string; result?: DisplayReply }
-type Step = ChatTurn["activity"][number] & { runningLabel?: string; heading?: boolean };
+type Step = ChatTurn["activity"][number] & { runningLabel?: string };
 type SkillUse = { path: string; name: string; body: string };
 type ToolResult = Extract<Extract<SessionEntry, { type: "message" }>["message"], { role: "toolResult" }>;
 type ChatReceipt = { id: string; receipt: PeerReceipt; afterReply: boolean };
@@ -72,21 +72,8 @@ function activityLabels(tool: string, args: Record<string, unknown>): [string, s
 	const name = oneLine(tool).replaceAll("_", " ");
 	return Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : [`Using ${name} to continue the task`, `Ran ${name}`];
 }
-function thinkingHeadings(content: readonly { type: string; thinking?: string }[]): string[] {
-	const headings = content.flatMap(part => part.type === "thinking" ? (part.thinking ?? "").split("\n") : [])
-		.map(line => /^\s*\*\*([^*\r\n]{3,120})\*\*\s*$/.exec(line)?.[1])
-		.flatMap(heading => heading ? [oneLine(heading)] : []);
-	return headings.filter((heading, i) => heading && heading !== headings[i - 1]);
-}
-function addHeadings(turn: Projected, headings: string[], streaming: boolean) {
-	for (const [i, heading] of headings.entries()) {
-		turn.activity.push({ turnId: turn.turnId, label: heading, heading: true, state: streaming && i === headings.length - 1 ? "running" : "done" });
-	}
-}
-
-// Replay only the current branch. Display public headings and tool outcomes, not
-// shell arguments, raw reasoning, or tool output. The Result marker releases the answer.
-export function projectBranch(branch: SessionEntry[], live: boolean, streaming: string[] = [], latestResult?: ToolResult): Projected[] {
+// Count only observed tool calls. Model headings are not evidence of actions.
+export function projectBranch(branch: SessionEntry[], live: boolean, latestResult?: ToolResult): Projected[] {
 	const turns: Projected[] = [];
 	const replies = new Map<string, { turn: Projected; text: string }>();
 	const tools = new Map<string, { step: Step; skill?: string }>();
@@ -122,7 +109,6 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 			} else if (current && m.role === "assistant") {
 				if (m.stopReason === "stop") replies.set(entry.id, { turn: current, text: textOnly(m.content) });
 				if (m.stopReason === "error" || m.stopReason === "aborted") current.reply = m.stopReason === "error" ? "The turn failed. See full view for details." : "Cancelled.";
-				addHeadings(current, thinkingHeadings(m.content), false);
 				for (const b of m.content) if (b.type === "toolCall") {
 					const receipt = b.name === "intercom" && outboundReceipt(b.arguments, "pending");
 					if (receipt) {
@@ -160,10 +146,7 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 		}
 	}
 	if (latestResult) finishTool(latestResult);
-	if (current) {
-		current.idle = !live;
-		if (live) addHeadings(current, streaming, true);
-	}
+	if (current) current.idle = !live;
 	return turns;
 }
 
@@ -185,10 +168,9 @@ function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], op
 	if (idle && !steps.length) return [];
 	const rows: Component[] = [new Spacer(1)];
 	if (idle) {
-		const first = steps.find(step => step.heading) ?? steps[0];
 		const failures = steps.filter(step => step.state === "failed").length;
 		const count = `${steps.length} ${steps.length === 1 ? "step" : "steps"}${failures ? `, ${failures} failed` : ""}`;
-		const title = ` ${open ? "▾" : "▸"} Process · ${count} · ${first.label}`;
+		const title = ` ${open ? "▾" : "▸"} Process · ${count}`;
 		rows.push(new MouseRegion({ render: width => [theme.fg("muted", truncateToWidth(title, width, "…"))], invalidate() {} }, event => {
 			if (event.type !== "click" || event.button !== "left") return;
 			toggle(); return { handled: true, render: true };
@@ -204,7 +186,7 @@ function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], op
 		if (step.state === "done") {
 			let count = 1;
 			// A burst of the same completed tool takes one line even when the process is open.
-			while (!step.heading && steps[i + 1]?.state === "done" && !steps[i + 1].heading && steps[i + 1].label === step.label) { i++; count++; }
+			while (steps[i + 1]?.state === "done" && steps[i + 1].label === step.label) { i++; count++; }
 			text = `✓ ${step.label}${count > 1 ? ` · ×${count}` : ""}`;
 		} else if (step.state === "failed") text = `× ${step.label} — failed`;
 		else text = idle ? `· Unfinished: ${running}` : `· ${running}…`;
@@ -221,7 +203,6 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	let openProcess: string | undefined;
 	let openSkill: string | undefined;
 	let openReceipt: string | undefined;
-	let streaming: string[] = [];
 	let repaint: (() => void) | undefined;
 	let root: (Container & { entryTarget?(id: string): Component | undefined }) | undefined;
 	let tuiRef: TUI | undefined;
@@ -243,7 +224,7 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 		const tui = tuiRef;
 		if (!root || !tui) return;
 		const markdown = getMarkdownTheme(ctx.cwd);
-		const turns = projectBranch(ctx.sessionManager.getBranch(), live, streaming, latestResult);
+		const turns = projectBranch(ctx.sessionManager.getBranch(), live, latestResult);
 		root.clear(); targets.clear();
 		if (!turns.some(turn => !turn.idle)) stopLoader();
 		for (const turn of turns) {
@@ -339,26 +320,18 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 			if (matchesKey(data, "ctrl+o") && processToggle(ctx)) return { consume: true };
 		});
 	});
-	pi.on("agent_start", (_e, ctx) => { live = true; streaming = []; openProcess = undefined; refresh(ctx); });
-	pi.on("message_update", (event, ctx) => {
-		if (!live || event.message.role !== "assistant") return;
-		const headings = thinkingHeadings(event.message.content);
-		if (headings.length === streaming.length && headings.every((heading, i) => heading === streaming[i])) return;
-		streaming = headings;
-		refresh(ctx);
-	});
+	pi.on("agent_start", (_e, ctx) => { live = true; openProcess = undefined; refresh(ctx); });
 	pi.on("message_start", (event, ctx) => { if (event.message.role === "assistant") refresh(ctx); });
 	pi.on("message_end", (event, ctx) => {
-		if (event.message.role === "assistant") streaming = [];
 		// Pi persists this event after extensions return; include the just-finished result now.
 		if (event.message.role === "toolResult") refresh(ctx, event.message);
 		if (event.message.role === "custom" && event.message.customType === "intercom_message") refresh(ctx);
 	});
 	pi.on("tool_execution_start", (_e, ctx) => refresh(ctx));
 	pi.on("turn_end", (_e, ctx) => refresh(ctx));
-	pi.on("agent_settled", (_e, ctx) => { live = false; streaming = []; openProcess = undefined; refresh(ctx); polishLatest(ctx); });
+	pi.on("agent_settled", (_e, ctx) => { live = false; openProcess = undefined; refresh(ctx); polishLatest(ctx); });
 	const cancel = () => { pending?.abort.abort(); pending = undefined; };
-	pi.on("session_tree", (_e, ctx) => { cancel(); live = false; streaming = []; openReceipt = openSkill = openProcess = expanded = undefined; refresh(ctx); });
+	pi.on("session_tree", (_e, ctx) => { cancel(); live = false; openReceipt = openSkill = openProcess = expanded = undefined; refresh(ctx); });
 	pi.on("session_shutdown", () => { cancel(); stopLoader(); unsubscribe?.(); unsubscribe = undefined; root = undefined; tuiRef = undefined; repaint = undefined; targets.clear(); });
 
 	async function polish(entryId: string, ctx: ExtensionContext) {

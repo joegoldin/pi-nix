@@ -425,6 +425,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 			return await ctx.ui.custom<"back" | "close">((tui, theme, _keys, done) => taskPanel(`Logs · ${stripTerminalSequences(job.name).replace(/\s+/g, " ")}`,
 				log.length ? log : ["(no output yet)"], [
 					`${taskOutcome(job, theme)} · Snapshot${read < total ? ` · Last ${formatSize(read)} of ${formatSize(total)}` : ""}`,
+					theme.fg("dim", `$ ${stripTerminalSequences(job.command).replace(/[\r\n]+/g, " ↵ ").replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ")}`),
 					taskLog(job, theme, true),
 				], theme, { height: () => tui.terminal.rows, repaint: () => tui.requestRender() }, () => done("close"), back ? () => done("back") : undefined), overlay);
 		} catch (err) { ctx.ui.notify((err as Error).message, "error"); }

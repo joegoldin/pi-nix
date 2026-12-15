@@ -169,9 +169,9 @@
  	private renderWidgets(): void {
  		if (!this.widgetContainerAbove || !this.widgetContainerBelow) return;
 +		if (this.chatProjection) {
-+			// Keep widget instances live but hide auxiliary logs. Dialogs and the editor have their own containers.
++			// Keep the interactive Jobs dock below the editor, but hide auxiliary logs.
 +			this.widgetContainerAbove.clear();
-+			this.widgetContainerBelow.clear();
++			this.renderWidgetContainer(this.widgetContainerBelow, new Map([...this.extensionWidgetsBelow].filter(([key]) => key === "pi-custom:background")), false, false);
 +			this.ui.requestRender();
 +			return;
 +		}

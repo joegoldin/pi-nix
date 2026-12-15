@@ -19,6 +19,10 @@ import { registerChatView } from "$chat/chat-session.ts";
 import { createCompleter } from "$chat/../ui/complete.ts";
 export default pi => {
   registerChatView(pi);
+  pi.on("session_start", (_, ctx) => {
+    ctx.ui.setWidget("pi-custom:background", ["Jobs · 1 running"], { placement: "belowEditor" });
+    ctx.ui.setWidget("private-log", ["Hidden widget"], { placement: "belowEditor" });
+  });
   pi.on("session_start", (_, ctx) => ctx.ui.addAutocompleteProvider(createCompleter({
     sessionsEnabled: () => false, files: () => undefined, sessions: async () => [],
     currentSessionId: () => undefined, trackFile: () => {},
@@ -96,16 +100,17 @@ printf '32×24 packaged Pi: Markdown Chat, details, native confirmation, Full vi
 tmux -S "$socket" resize-window -t test -x 100 -y 24
 tmux -S "$socket" send-keys -t test -l /chat
 tmux -S "$socket" send-keys -t test Enter
-wait_for '▸ Process · 4 steps · Checking the price evidence'
-wait_for '✓ Checking the price evidence' hidden
+wait_for '▸ Process · 3 steps'
+wait_for 'Jobs · 1 running'
+wait_for 'Hidden widget' hidden
+wait_for 'Checking the price evidence' hidden
 tmux -S "$socket" send-keys -t test C-o
-wait_for '✓ Checking the price evidence'
 wait_for '✓ Loaded skill: brainstorming — Compare alternatives.'
 wait_for '✓ Ran git status · ×2'
-! screen | grep -Eq 'private command arguments|raw command output|Private skill instructions|Not a public heading' || exit 1
+! screen | grep -Eq 'Checking the price evidence|private command arguments|raw command output|Private skill instructions|Not a public heading' || exit 1
 tmux -S "$socket" send-keys -t test C-o
-wait_for '✓ Checking the price evidence' hidden
-wait_for '▸ Process · 4 steps'
+wait_for '✓ Ran git status' hidden
+wait_for '▸ Process · 3 steps'
 printf 'Packaged Pi: Ctrl+O expands and collapses the Chat process without exposing raw tool output.\n'
 tmux -S "$socket" send-keys -t test -l 'Read the notes and /brnstr'
 wait_for 'skill:brainstorming'

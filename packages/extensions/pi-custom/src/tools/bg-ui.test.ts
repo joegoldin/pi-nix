@@ -148,11 +148,13 @@ test("a failed job receipt names the job and exit once; selecting it reads the a
     expect(panels[0]).toContain(`Test browser Pi toolchain · × Failed · exit 1 · ${t.id}`);
     expect(panels[1]).toContain("Logs · Test browser Pi toolchain");
     expect(panels[1]).toContain("× Failed · exit 1 · Snapshot");
-    expect(panels[1]).toContain("browser fixture missing");
+    expect(panels[1]).toContain("$ printf 'browser fixture missing\\n'; exit 1");
+    expect(panels[1].match(/browser fixture missing/g)).toHaveLength(2);
     expect(panels[1]).toContain("Back");
     expect(panels[2]).toBe(panels[0]);
     await commands.get("logs").handler(t.id, ctx);
     expect(panels[4]).toContain("Esc Close");
+    expect(panels[4]).toContain("$ printf 'browser fixture missing\\n'; exit 1");
     expect(widget!.render(96).join("\n")).toContain(t.id);
     widget!.handleMouse({ type: "click", button: "left", y: 1 } as never);
     expect(panels[5]).toBe(panels[4]);
