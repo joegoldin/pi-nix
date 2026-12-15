@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir, getMarkdownTheme, parseSkillBlock, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, truncateToWidth, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, truncateToWidth, wrapTextWithAnsi, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { inboundReceipt, outboundReceipt, receiptComponent, type InboundDetails, type PeerReceipt } from "../intercom/render.ts";
 import { skillBanner, skillDocument, skillModel, skillPlain, skillReadPath } from "../ui/skill-card.ts";
 import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply } from "./chat-view.ts";
@@ -9,71 +9,94 @@ import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply }
 const RECORD = "pi-custom:chat-reply";
 const MARK = "pi-custom:work-result";
 interface Claim { entryId: string; result?: DisplayReply }
-type Step = ChatTurn["activity"][number] & { runningLabel?: string };
+type Step = ChatTurn["activity"][number] & {
+	tool: string; issued: number; durationMs?: number; queued?: boolean; issue?: string;
+};
+type Execution = { finished?: boolean; issue?: string; durationMs?: number };
 type SkillUse = { path: string; name: string; body: string };
 type ToolResult = Extract<Extract<SessionEntry, { type: "message" }>["message"], { role: "toolResult" }>;
 type ChatReceipt = { id: string; receipt: PeerReceipt; afterReply: boolean };
 interface Projected extends ChatTurn { receipts?: ChatReceipt[]; entryId?: string; claimed?: boolean; skills?: SkillUse[]; activity: Step[] }
 const textOnly = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.filter(b => b.type === "text").map(b => b.text).join("\n");
 const oneLine = (text: string) => plain(text).replace(/\s+/g, " ").trim();
-const toolLabels: Record<string, [running: string, done: string]> = {
-	bash: ["Running a shell command to gather evidence or verify a change", "Ran a shell command"],
-	read: ["Reading source material for the response", "Reviewed a file"],
-	grep: ["Searching files for relevant text", "Searched for matching text"],
-	find: ["Looking for files that may be relevant", "Looked for relevant files"],
-	edit: ["Applying a targeted change to a file", "Edited a file"],
-	write: ["Writing the requested changes to a file", "Wrote a file"],
-	synthetic_web_search: ["Searching the web for relevant sources", "Searched the web"],
-	web_fetch: ["Reading a web source for the response", "Reviewed a web source"],
-	ask_user_question: ["Waiting for your answer before continuing", "Asked a question"],
+const toolLabels: Record<string, string> = {
+	bash: "shell command", read: "Read file", grep: "Search text", find: "Find files",
+	edit: "Edit file", write: "Write file", synthetic_web_search: "Search web",
+	web_fetch: "Fetch page", ask_user_question: "Ask question",
 };
-const action = (running: string, done: string, target: string): [string, string] => [`${running} ${target}`, `${done} ${target}`];
-function fileLabels(tool: string, args: Record<string, unknown>, path: string): [string, string] | undefined {
+function fileLabel(tool: string, args: Record<string, unknown>, path: string): string | undefined {
 	const leaf = basename(path);
 	const parent = basename(dirname(path));
-	const file = parent && parent !== "." && /^(index|default|mod|README|SKILL)\./i.test(leaf) ? `${parent}/${leaf}` : leaf;
+	const file = /^pi-clipboard-.*\.png$/i.test(leaf) ? "clipboard image" : parent && parent !== "." && /^(index|default|mod|README|SKILL)\./i.test(leaf) ? `${parent}/${leaf}` : leaf;
 	if (file) {
-		if (tool === "read") return action("Reading", "Read", file + (typeof args.offset === "number" ? `:${args.offset}` : ""));
-		if (tool === "write") return action("Writing", "Wrote", file);
+		if (tool === "read") return `Read ${file}${typeof args.offset === "number" ? `:${args.offset}` : ""}`;
+		if (tool === "write") return `Write ${file}`;
 		if (tool === "edit") {
 			const count = Array.isArray(args.edits) ? args.edits.length : 0;
-			return action("Editing", "Edited", file + (count > 1 ? ` · ${count} edits` : ""));
+			return `Edit ${file}${count > 1 ? ` · ${count} edits` : ""}`;
 		}
-		if (tool === "grep") return action("Searching", "Searched", file);
-		if (tool === "find") return action("Looking in", "Looked in", file);
+		if (tool === "grep") return `Search ${file}`;
+		if (tool === "find") return `Find in ${file}`;
 	}
 }
 
 // Show the executable, never arbitrary arguments, assignments or script bodies.
 function shellTarget(input: string) {
 	const command = input.trimStart().replace(/^cd\s+[\w./~-]+\s*(?:&&|;)\s*/, "");
+	if (/^(for|while|until)\s/.test(command)) {
+		const body = /(?:;|\n)\s*do\s+(git|jj|nix|bun|npm|pnpm|cargo|rg|statix|nixfmt|jq|sed|grep|curl|cat|test)(?=\s|[;&|]|$)/.exec(command);
+		return body ? `shell loop with \`${body[1]}\`` : "shell loop";
+	}
+	if (/^if\s/.test(command)) return "shell condition";
 	const program = /^(?:[\w./~-]+\/)?([a-zA-Z][\w.+-]{0,31})(?=\s|[;&|]|$)/.exec(command);
 	if (!program) return;
-	if (!/^(git|jj|nix|bun|npm|pnpm|cargo|gh|rex|just)$/.test(program[1])) return program[1];
+	if (!/^(git|jj|nix|bun|npm|pnpm|cargo|gh|rex|just)$/.test(program[1])) return `\`${program[1]}\``;
 	const verb = /^\s+(status|diff|log|show|fetch|push|pull|commit|add|test|run|build|check|eval|flake|install|update|pr|git|bookmark|list|send|read)(?=\s|[;&|]|$)/.exec(command.slice(program[0].length))?.[1];
-	return verb ? `${program[1]} ${verb}` : program[1];
+	return `\`${program[1]}${verb ? ` ${verb}` : ""}\``;
 }
 
-function activityLabels(tool: string, args: Record<string, unknown>): [string, string] {
+function activityLabel(tool: string, args: Record<string, unknown>): string {
 	const field = (key: string) => typeof args[key] === "string" ? oneLine(args[key]) : "";
 	if (typeof args.path === "string") {
-		const labels = fileLabels(tool, args, field("path").replaceAll("\\", "/"));
-		if (labels) return labels;
+		const label = fileLabel(tool, args, field("path").replaceAll("\\", "/"));
+		if (label) return label;
 	}
 	if (tool === "bash" && typeof args.command === "string") {
 		const target = shellTarget(args.command);
-		if (target) return action("Running", "Ran", target);
+		if (target) return target;
 	}
-	if (tool === "bg_run" && field("name")) return action("Starting", "Started", field("name"));
-	if (tool === "bg_kill") return action("Stopping", "Stopped", field("taskId") || "background job");
-	if (tool === "bg_logs") return action("Reading logs:", "Read logs:", field("taskId") || "background job");
-	if (tool === "bg_status") return action("Checking", "Checked", field("taskId") || "background jobs");
-	if (tool === "ask_for_approval") return action("Requesting approval for", "Requested approval for", field("denialId") || "action");
+	if (tool === "bg_run" && field("name")) return `Start ${field("name")}`;
+	if (tool === "bg_kill") return "Stop " + (field("taskId") || "background job");
+	if (tool === "bg_logs") return "Read logs: " + (field("taskId") || "background job");
+	if (tool === "bg_status") return "Check " + (field("taskId") || "background jobs");
+	if (tool === "ask_for_approval") return "Request approval for " + (field("denialId") || "action");
 	const name = oneLine(tool).replaceAll("_", " ");
-	return Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : [`Using ${name} to continue the task`, `Ran ${name}`];
+	return Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : name;
 }
+// Classify known outcomes, never surface command output or permission payloads in Chat.
+function toolIssue(tool: string, failed: boolean, result: Pick<ToolResult, "content" | "details">): string | undefined {
+	const review = tool === "ask_for_approval" ? result.details as { status?: string } | undefined : undefined;
+	if (!failed && (!review?.status || review.status === "approved")) return;
+	const text = textOnly(result.content ?? []);
+	const permission = review || /^\[pi-(?:permission-system|automode)\]/.test(text) || text.startsWith("The user declined this action.");
+	if (permission) {
+		const id = /Denial reference: (d\d+)\b/.exec(text)?.[1];
+		const ref = id ? ` ${id}` : "";
+		if (/interrupted|nothing was denied/i.test(text)) return "Review interrupted";
+		if (/approval (?:prompt|popup) timed out/i.test(text)) return `Approval timed out${ref}`;
+		if (/timed out|timeout/i.test(text)) return `Permission check timed out${ref}`;
+		if (/failed to answer|unavailable|fail-closed/i.test(text)) return `Permission check failed${ref}`;
+		if (/explicitly declined|user denied|user declined|user was asked and denied/i.test(text)) return `Declined${ref}`;
+		if (review) return `Review ${review.status === "stale" ? "expired" : "blocked"}${ref}`;
+		return `${text.includes("pi-automode") ? "Auto mode denied" : "Permission denied"}${ref}`;
+	}
+	if (/timed out|timeout:/i.test(text)) return "Timed out";
+	if (/^(?:Operation aborted|Aborted|Cancelled)\b/i.test(text)) return "Cancelled";
+	return "Failed";
+}
+
 // Count only observed tool calls. Model headings are not evidence of actions.
-export function projectBranch(branch: SessionEntry[], live: boolean, latestResult?: ToolResult): Projected[] {
+export function projectBranch(branch: SessionEntry[], live: boolean, latestResult?: ToolResult, executions?: ReadonlyMap<string, Execution>): Projected[] {
 	const turns: Projected[] = [];
 	const replies = new Map<string, { turn: Projected; text: string }>();
 	const tools = new Map<string, { step: Step; skill?: string }>();
@@ -89,11 +112,14 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 		const call = tools.get(result.toolCallId);
 		if (!call) return;
 		const { step, skill } = call;
-		step.state = result.isError ? "failed" : "done";
+		step.durationMs = result.durationMs;
+		step.queued = false;
+		step.issue = toolIssue(result.toolName, result.isError, result);
+		step.state = step.issue ? "failed" : "done";
 		if (skill && !result.isError) {
 			const { name, description } = skillDocument(textOnly(result.content));
 			const summary = oneLine(description ?? "").split(/(?<=[.!?])\s+/, 1)[0];
-			step.label = `Loaded skill: ${oneLine(name ?? "") || skill}${summary ? ` — ${summary}` : ""}`;
+			step.label = `${oneLine(name ?? "") || skill}${summary ? ` — ${summary}` : ""}`;
 		}
 	}
 	let current: Projected | undefined;
@@ -121,11 +147,14 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 						sent.set(b.id, receipt);
 						continue;
 					}
-					const [runningLabel, label] = activityLabels(b.name, b.arguments);
-					const fact: Step = { turnId: current.turnId, label, runningLabel, state: "running" };
+					const label = activityLabel(b.name, b.arguments);
+					const execution = executions?.get(b.id);
+					const fact: Step = { tool: b.name, turnId: current.turnId, label, issued: Date.parse(entry.timestamp),
+						durationMs: execution?.durationMs, queued: !!executions && !execution,
+						issue: execution?.issue, state: !execution?.finished ? "running" : execution.issue ? "failed" : "done" };
 					const path = b.name === "read" ? skillReadPath(b.arguments) : undefined;
 					const skill = path ? oneLine(basename(dirname(path))) || "SKILL.md" : undefined;
-					if (skill) fact.runningLabel = `Loading the ${skill} skill for guidance`;
+					if (skill) { fact.tool = "skill"; fact.label = skill; }
 					current.activity.push(fact);
 					tools.set(b.id, { step: fact, skill });
 				}
@@ -167,43 +196,102 @@ class ProcessLoader extends Loader {
 	override render(width: number): string[] { return [truncateToWidth(` ${this.line}`, width, "…")]; }
 }
 
+function clock(time: number) {
+	return Number.isFinite(time) ? new Date(time).toTimeString().slice(0, 8) : "";
+}
+
+function stepTitle(step: Step, theme: ExtensionContext["ui"]["theme"]) {
+	if (step.tool === "bash") {
+		return theme.fg("accent", "❯ ") + theme.fg("mdCode", step.label);
+	}
+	if (step.tool === "skill") {
+		return theme.fg("accent", "✦ Skill ") + step.label;
+	}
+	return step.label.replace(/^\S+/, verb => theme.fg("syntaxFunction", verb));
+}
+
+function processSummary(steps: Step[], theme: ExtensionContext["ui"]["theme"]) {
+	const labels = new Map<string, number>();
+	let failed = 0, unfinished = 0;
+	for (const step of steps) {
+		if (step.state === "failed") failed++;
+		if (step.state === "running") unfinished++;
+		const label = stepTitle(step, theme).split(" — ", 1)[0];
+		labels.set(label, (labels.get(label) ?? 0) + 1);
+	}
+	// Longer runs need coverage of the whole turn, not just its first few calls.
+	const grouped = labels.size > 3;
+	if (grouped) {
+		labels.clear();
+		for (const step of steps) {
+			const kind = step.tool === "bash" ? "shell" : oneLine(step.tool).replaceAll("_", " ");
+			labels.set(kind, (labels.get(kind) ?? 0) + 1);
+		}
+	}
+	const parts = [...labels].map(([label, n]) => `${label}${n > 1 ? ` ×${n}` : ""}`);
+	if (grouped) {
+		const focus = steps.find(step => step.state === "failed") ?? steps.at(-1)!;
+		parts.push(stepTitle(focus, theme).split(" — ", 1)[0]);
+	}
+	return { text: parts.join(" · "), failed, unfinished };
+}
+
 function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], open: boolean,
 	toggle: () => void, spinner: (message: string) => Component): Component[] {
 	const { activity: steps, idle } = turn;
 	if (idle && !steps.length) return [];
 	const rows: Component[] = [new Spacer(1)];
 	if (idle) {
-		const failures = steps.filter(step => step.state === "failed").length;
-		const count = `${steps.length} ${steps.length === 1 ? "step" : "steps"}${failures ? `, ${failures} failed` : ""}`;
-		const title = ` ${open ? "▾" : "▸"} Process · ${count}`;
-		rows.push(new MouseRegion({ render: width => [theme.fg("muted", truncateToWidth(title, width, "…"))], invalidate() {} }, event => {
+		const summary = processSummary(steps, theme);
+		rows.push(new MouseRegion({ render(width) {
+			const arrow = theme.fg("accent", open ? "▾" : "▸");
+			const time = width >= 48 ? theme.fg("dim", `${clock(steps[0].issued)}  `) : "";
+			const failed = summary.failed ? theme.fg("error", `${summary.failed} failed · `) : "";
+			const unfinished = summary.unfinished ? theme.fg("warning", `${summary.unfinished} unfinished · `) : "";
+			const lines = wrapTextWithAnsi(`${time}${failed}${unfinished}${summary.text}`, Math.max(1, width - 3));
+			return lines.slice(0, 2).map((line, i) => truncateToWidth(`${i ? "   " : ` ${arrow} `}${line}${i === 1 && lines.length > 2 ? "…" : ""}`, width, "…"));
+		}, invalidate() {} }, event => {
 			if (event.type !== "click" || event.button !== "left") return;
 			toggle(); return { handled: true, render: true };
 		}));
-		if (!open) return rows;
+		// Failures stay above the fold even after a successful retry.
+		if (!open) {
+			const issues = new Map<string, number>();
+			for (const step of steps) if (step.issue) {
+				const line = `${theme.fg("error", `× ${step.issue}`)} · ${stepTitle(step, theme)}`;
+				issues.set(line, (issues.get(line) ?? 0) + 1);
+			}
+			for (const [line, count] of issues) rows.push({
+				render: width => [truncateToWidth(` ${line}${count > 1 ? ` ×${count}` : ""}`, width, "…")], invalidate() {},
+			});
+			return rows;
+		}
 	}
-	const active = idle ? undefined : steps.find(step => step.state === "running");
-	for (let i = 0; i < steps.length; i++) {
-		const step = steps[i];
-		const running = step.runningLabel ?? step.label;
-		if (step === active) { rows.push(spinner(`${running}…`)); continue; }
-		let text: string;
-		if (step.state === "done") {
-			let count = 1;
-			// A burst of the same completed tool takes one line even when the process is open.
-			while (steps[i + 1]?.state === "done" && steps[i + 1].label === step.label) { i++; count++; }
-			text = `✓ ${step.label}${count > 1 ? ` · ×${count}` : ""}`;
-		} else if (step.state === "failed") text = `× ${step.label} — failed`;
-		else text = idle ? `· Unfinished: ${running}` : `· ${running}…`;
-		rows.push({ render: width => [theme.fg("muted", truncateToWidth(` ${text}`, width, "…"))], invalidate() {} });
+	for (const step of steps) {
+		const done = step.state === "done", failed = step.state === "failed";
+		const icon = done ? theme.fg("success", "✓") : failed ? theme.fg("error", "×") : idle ? "–" : step.queued ? "⌛" : theme.fg("accent", "▶");
+		const label = !idle && step.state === "running" && !step.queued && step.tool === "ask_user_question"
+			? theme.fg("warning", "Waiting for your answer") : stepTitle(step, theme);
+		const duration = step.durationMs;
+		rows.push({ render(width) {
+			const time = idle && width >= 48 ? theme.fg("dim", `  │ ${clock(step.issued)}  `) : " ";
+			const elapsed = duration === undefined || width < 48 ? "" : theme.fg("dim", ` · ${duration < 1000 ? `${duration}ms` : `${(duration / 1000).toFixed(1)}s`}`);
+			const suffix = failed ? theme.fg("error", ` — ${step.issue?.toLowerCase()}`) : "";
+			const line = step.issue && step.issue !== "Failed"
+				? `${time}${icon} ${theme.fg("error", step.issue)} · ${label}${elapsed}`
+				: `${time}${icon} ${label}${suffix}${elapsed}`;
+			return [truncateToWidth(line, width, "…")];
+		}, invalidate() {} });
 	}
-	if (!idle && !active) rows.push(spinner(steps.length ? "Putting the findings together for your response…" : "Working out how to answer your request…"));
+	if (!idle && !turn.reply && !steps.some(step => step.state === "running")) rows.push(spinner(steps.length ? "Preparing response…" : "Thinking…"));
 	return rows;
 }
 
 export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 	let enabled = settings.chatView === "chat";
 	let live = false;
+	// Parallel tools can finish before Pi persists their results in call order.
+	const executions = new Map<string, Execution>();
 	let expanded: string | undefined;
 	let openProcess: string | undefined;
 	let openSkill: string | undefined;
@@ -229,9 +317,9 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 		const tui = tuiRef;
 		if (!root || !tui) return;
 		const markdown = getMarkdownTheme(ctx.cwd);
-		const turns = projectBranch(ctx.sessionManager.getBranch(), live, latestResult);
+		const turns = projectBranch(ctx.sessionManager.getBranch(), live, latestResult, executions);
 		root.clear(); targets.clear();
-		if (!turns.some(turn => !turn.idle)) stopLoader();
+		if (!turns.some(turn => !turn.idle && !turn.activity.some(step => step.state === "running"))) stopLoader();
 		for (const turn of turns) {
 			const question = new Markdown(plain(turn.question), 1, 1, markdown, {
 				color: text => themeRef.fg("userMessageText", text),
@@ -266,6 +354,13 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 				}
 			};
 			showReceipts(false);
+			const rows = processRows(turn, themeRef, openProcess === turn.turnId, () => processToggle(ctx, turn.turnId), text => {
+				if (!loader) loader = new ProcessLoader(tui, t => themeRef.fg("accent", t), t => themeRef.fg("muted", t), text);
+				else if (phase !== text) loader.setMessage(text);
+				phase = text;
+				return loader;
+			});
+			for (const row of rows) root.addChild(row);
 			if (turn.reply !== undefined) {
 				const { answer, details } = splitChatReply(turn.reply);
 				const component = new Markdown(answer, 1, 1, markdown);
@@ -284,13 +379,6 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 				}
 			}
 			showReceipts(true);
-			const rows = processRows(turn, themeRef, openProcess === turn.turnId, () => processToggle(ctx, turn.turnId), text => {
-				if (!loader) loader = new ProcessLoader(tui, t => themeRef.fg("accent", t), t => themeRef.fg("muted", t), text);
-				else if (phase !== text) loader.setMessage(text);
-				phase = text;
-				return loader;
-			});
-			for (const row of rows) root.addChild(row);
 			root.addChild(new Spacer(1));
 		}
 		repaint?.();
@@ -325,19 +413,26 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 			if (matchesKey(data, "ctrl+o") && processToggle(ctx)) return { consume: true };
 		});
 	});
-	pi.on("agent_start", (_e, ctx) => { live = true; openProcess = undefined; refresh(ctx); });
+	pi.on("agent_start", (_e, ctx) => { executions.clear(); live = true; openProcess = undefined; refresh(ctx); });
 	pi.on("message_start", (event, ctx) => { if (event.message.role === "assistant") refresh(ctx); });
 	pi.on("message_end", (event, ctx) => {
 		// Pi persists this event after extensions return; include the just-finished result now.
 		if (event.message.role === "toolResult") refresh(ctx, event.message);
 		if (event.message.role === "custom" && event.message.customType === "intercom_message") refresh(ctx);
 	});
-	pi.on("tool_execution_start", (_e, ctx) => refresh(ctx));
+	pi.on("tool_execution_start", (event, ctx) => {
+		executions.set(event.toolCallId, {});
+		refresh(ctx);
+	});
+	pi.on("tool_execution_end", (event, ctx) => {
+		executions.set(event.toolCallId, { finished: true, issue: toolIssue(event.toolName, event.isError, event.result ?? { content: [] }), durationMs: event.durationMs });
+		refresh(ctx);
+	});
 	pi.on("turn_end", (_e, ctx) => refresh(ctx));
-	pi.on("agent_settled", (_e, ctx) => { live = false; openProcess = undefined; refresh(ctx); polishLatest(ctx); });
+	pi.on("agent_settled", (_e, ctx) => { executions.clear(); live = false; openProcess = undefined; refresh(ctx); polishLatest(ctx); });
 	const cancel = () => { pending?.abort.abort(); pending = undefined; };
-	pi.on("session_tree", (_e, ctx) => { cancel(); live = false; openReceipt = openSkill = openProcess = expanded = undefined; refresh(ctx); });
-	pi.on("session_shutdown", () => { cancel(); stopLoader(); unsubscribe?.(); unsubscribe = undefined; root = undefined; tuiRef = undefined; repaint = undefined; targets.clear(); });
+	pi.on("session_tree", (_e, ctx) => { cancel(); executions.clear(); live = false; openReceipt = openSkill = openProcess = expanded = undefined; refresh(ctx); });
+	pi.on("session_shutdown", () => { cancel(); executions.clear(); stopLoader(); unsubscribe?.(); unsubscribe = undefined; root = undefined; tuiRef = undefined; repaint = undefined; targets.clear(); });
 
 	async function polish(entryId: string, ctx: ExtensionContext) {
 		if (!enabled || ctx.mode !== "tui" || !ctx.model || process.env.PI_OFFLINE || pending?.entryId === entryId) return;

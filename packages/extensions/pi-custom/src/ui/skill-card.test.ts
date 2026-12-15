@@ -80,14 +80,14 @@ test("the native session loads an explicit inline skill without dropping the sur
 test("Chat projects both activation paths, not an XML user bubble or a generic read log", () => {
 	const result = projectBranch([
 		{ type: "message", id: "user", message: { role: "user", content: `<skill name="brainstorming" location="${path}">\n${body}\n</skill>\n\nWhat could we build?` } },
-		{ type: "message", id: "assistant", message: { role: "assistant", content: [{ type: "toolCall", id: "read", name: "read", arguments: { path } }] } },
+		{ type: "message", id: "assistant", timestamp: "2026-01-01T00:00:00Z", message: { role: "assistant", content: [{ type: "toolCall", id: "read", name: "read", arguments: { path } }] } },
 		{ type: "message", id: "result", message: { role: "toolResult", toolCallId: "read", content: [{ type: "text", text: source }], isError: false } },
 	] as never, false);
 	expect(result[0].question).toBe("What could we build?");
 	expect(result[0].skills).toEqual([{ path, name: "brainstorming", body }]);
 	expect(result[0].activity).toEqual([{
-		turnId: "user", label: `Loaded skill: brainstorming — ${description}`,
-		runningLabel: "Loading the brainstorming skill for guidance", state: "done",
+		turnId: "user", tool: "skill", label: `brainstorming — ${description}`,
+		issued: Date.UTC(2026, 0, 1), queued: false, durationMs: undefined, state: "done",
 	}]);
 	expect(JSON.stringify(result[0].activity)).not.toContain(body);
 });

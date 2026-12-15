@@ -71,20 +71,20 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 		await session.bindExtensions({ mode: "tui", onError: e => errors.push(e), uiContext: { setWidget() {}, notify() {}, setChatProjection(factory?: Function) { projection = factory?.({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }); } } as never });
 		await session.prompt("Hello"); expect(summaries).toBe(0);
 		await session.prompt("Which page has the cheaper delivered price?");
-		expect(activeScreen).toMatch(/Which page has the cheaper delivered price\?[^\n]*\n(?:[^\S\n]*\n)+[^\n]*Using price to continue the task/);
+		expect(activeScreen).toMatch(/Which page has the cheaper delivered price\?[^\n]*\n(?:[^\S\n]*\n)+[^\n]*▶ price/);
 		expect(activeScreen).not.toContain("Premature");
 		expect(thinkingScreens).toHaveLength(2);
 		for (const screen of thinkingScreens) {
-			expect(screen).toContain("× Ran price — failed");
+			expect(screen).toContain("× price — failed");
 			expect(screen).not.toMatch(/Comparing the delivered|Checking what|not a public heading/);
 		}
-		expect(rows(100)).toContain("▸ Process · 1 step, 1 failed");
-		expect(rows(100)).not.toContain("Ran price");
+		expect(rows(100)).toContain("1 failed · price");
+		expect(rows(100)).toContain("× Failed · price");
 		await session.prompt("/chat activity");
-		expect(rows(100)).toContain("× Ran price — failed");
+		expect(rows(100)).toContain("× price — failed");
 		expect(rows(100)).not.toMatch(/Comparing the delivered|Checking what/);
 		await session.prompt("/chat activity");
-		expect(rows(100)).not.toContain("Ran price");
+		expect(rows(100)).toContain("× Failed · price");
 		expect(calls).toBe(3); expect(summaries).toBe(1);
 		const row = projection.render(32).findIndex((s: string) => s.includes("[+ Show details]"));
 		expect(row).toBeGreaterThanOrEqual(0);
@@ -125,21 +125,79 @@ test("chat keeps live and replayed tool details on one phone row per step", () =
 	} } };
 	events.session_start({}, ctx);
 	events.agent_start({}, ctx);
+	events.tool_execution_start({ toolCallId: "4" }, ctx);
 	try {
 		for (const width of [24, 32, 100]) {
 			const rows: string[] = projection.render(width).filter((s: string) => s.trim());
 			expect(rows).toHaveLength(6);
 			expect(rows.every(row => visibleWidth(row) <= width)).toBe(true);
 			const screen = rows.join("\n");
-			for (const text of ["Read main.ts:42", "× Edited view.ts", "Ran git diff", "Started Check 資料", "Writing 資料"]) expect(screen).toContain(text);
+			for (const text of ["Read main.ts:42", "× Edit view.ts", "❯ `git diff`", "Start Check 資料", "▶ Write 資料"]) expect(screen).toContain(text);
 			expect(screen).not.toContain(opaque);
 			expect(screen).not.toContain("/private");
 			if (width === 100) expect(screen).toContain("view.ts · 2 edits — failed");
 		}
 		events.agent_settled({}, ctx);
 		chat("activity", ctx);
-		expect(projection.render(24).filter((s: string) => s.trim())).toHaveLength(7);
+		expect(projection.render(24).filter((s: string) => s.trim())).toHaveLength(8);
 	} finally { events.session_shutdown(); }
+});
+
+test("chat tracks queued, concurrent and completed calls in issue order and replays a timed summary", () => {
+	initTheme("dark");
+	const manager = SessionManager.inMemory();
+	manager.appendMessage({ role: "user", content: "Check", timestamp: 0 });
+	const commands = [`for f in files; do statix check "$f"; done`, `rg ${opaque}`, "git diff"];
+	manager.appendMessage({ role: "assistant", content: commands.map((command, i) => ({ type: "toolCall", name: "bash", arguments: { command }, id: String(i) })) } as never);
+	const events: Record<string, Function> = {};
+	let projection: any, chat!: Function;
+	registerChatView({ on(event: string, fn: Function) { events[event] = fn; }, registerCommand(_: string, c: any) { chat = c.handler; }, registerShortcut() {} } as never, { chatView: "chat" });
+	const ctx = { mode: "tui", cwd: process.cwd(), sessionManager: manager, ui: { setChatProjection(factory: Function) {
+		projection = factory({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s });
+	} } };
+	const screen = () => projection.render(100).join("\n");
+	events.session_start({}, ctx);
+	events.agent_start({}, ctx);
+	try {
+		events.tool_execution_start({ toolCallId: "0" }, ctx);
+		expect(screen()).toContain("▶ ❯ shell loop with `statix`");
+		expect(screen()).toContain("⌛ ❯ `rg`");
+		events.tool_execution_start({ toolCallId: "1" }, ctx);
+		expect(screen()).toContain("▶ ❯ `rg`");
+		events.tool_execution_end({ toolCallId: "1", durationMs: 42, isError: false }, ctx);
+		expect(screen()).toContain("✓ ❯ `rg` · 42ms");
+		expect(screen()).not.toContain(opaque);
+		for (const i of [1, 0, 2]) manager.appendMessage({ role: "toolResult", toolCallId: String(i), toolName: "bash", content: [], timestamp: Date.now(), durationMs: i === 0 ? 1432 : 42, isError: i === 2 });
+		events.agent_settled({}, ctx);
+		expect(screen()).toMatch(/▸ \d\d:\d\d:\d\d  1 failed · ❯ shell loop with `statix` · ❯ `rg` · ❯ `git diff`/);
+		chat("activity", ctx);
+		expect(screen()).toMatch(/│ \d\d:\d\d:\d\d  ✓ ❯ shell loop with `statix` · 1.4s.*\n.*✓ ❯ `rg` · 42ms.*\n.*× ❯ `git diff` — failed/);
+		expect(screen()).not.toContain(opaque);
+	} finally { events.session_shutdown(); }
+});
+
+test("collapsed Chat keeps denials, timeouts, and blocked reviews outside the disclosure after a retry", () => {
+	initTheme("dark");
+	const manager = SessionManager.inMemory();
+	manager.appendMessage({ role: "user", content: "Check", timestamp: 0 });
+	const results = [
+		`[pi-permission-system] The 'pi-automode' authorizer denied this call. ${opaque} Denial reference: d1.`,
+		`[pi-automode] Action blocked; the tool did not run. The approval prompt timed out after 30s. Denial reference: d2.`,
+		`Command timed out after 15 seconds`, `[pi-automode] The user interrupted the turn. This was not a denial.`, opaque, opaque,
+	];
+	for (const [i, text] of results.entries()) {
+		const name = i === 4 ? "ask_for_approval" : "bash";
+		manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: String(i), name, arguments: { command: `rg ${opaque}`, denialId: "d1" } }] } as never);
+		manager.appendMessage({ role: "toolResult", toolCallId: String(i), toolName: name, content: [{ type: "text", text }], timestamp: Date.now(), isError: i < 4, details: i === 4 ? { status: "blocked" } : undefined });
+	}
+	let projection: any, start!: Function;
+	registerChatView({ on(name: string, handler: Function) { if (name === "session_start") start = handler; }, registerCommand() {}, registerShortcut() {} } as never, { chatView: "chat" });
+	start({}, { mode: "tui", cwd: process.cwd(), sessionManager: manager, ui: { setChatProjection(factory: Function) {
+		projection = factory({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s });
+	} } });
+	const screen = projection.render(100).join("\n");
+	for (const label of ["▸", "× Auto mode denied d1", "× Approval timed out d2", "× Timed out", "× Review interrupted", "× Review blocked"]) expect(screen).toContain(label);
+	expect(screen).not.toContain(opaque);
 });
 
 test("only explicitly referenced bounded screenshots render", () => {
