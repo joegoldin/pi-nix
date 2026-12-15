@@ -48,6 +48,58 @@ test("scrolled prompt copying uses the visible source offsets, not the beginning
 	expect(await p.copy()).toBe(text.slice(map[native.scrollOffset].startCol));
 });
 
+test("wheel over a tall prompt browses visual rows without moving the insertion point", async () => {
+	const text = Array.from({ length: 18 }, (_, i) => `line ${i}`).join("\n");
+	const p = prompt(text, 32, 16);
+	const editor = p.target as any;
+	const cursor = p.target.getCursor();
+	const bottom = editor.scrollOffset;
+	expect(bottom).toBeGreaterThan(0);
+	p.native.handleViewportInput("\x1b[<64;6;2M");
+	p.native.doRender();
+	expect(editor.scrollOffset).toBeLessThan(bottom);
+	const above = editor.scrollOffset;
+	p.native.handleViewportInput("\x1b[<65;6;2M");
+	p.native.doRender();
+	expect(editor.scrollOffset).toBeGreaterThan(above);
+	const wheel = (wheelDelta: number) => {
+		expect(editor.handleMouse({ type: "wheel", wheelDelta, x: 5, y: 1 })?.handled).toBe(true);
+		p.native.requestRender(); p.native.doRender();
+	};
+	wheel(-100);
+	wheel(-1);
+	expect(editor.scrollOffset).toBe(0);
+	expect(await p.copy()).toBe(text.split("\n").slice(0, editor.renderedVisibleLineCount).join("\n"));
+	wheel(100);
+	expect(editor.scrollOffset).toBe(bottom);
+	wheel(-100);
+	expect(p.target.getCursor()).toEqual(cursor);
+	expect(p.target.getText()).toBe(text);
+	p.target.handleInput("!");
+	p.target.render(32);
+	expect(editor.scrollOffset).toBe(bottom);
+	expect(p.target.getText()).toBe(text + "!");
+	wheel(-100);
+	p.target.handleInput("\x1b[A");
+	p.target.render(32);
+	expect(p.target.getCursor().line).toBe(cursor.line - 1);
+	expect(editor.scrollOffset).toBe(bottom - 1);
+});
+
+test("prompt wheel respects soft wraps, click targeting and short prompt fallthrough", () => {
+	const p = prompt("abcdefghij".repeat(30), 24, 12);
+	const editor = p.target as any;
+	const wheel = { type: "wheel", wheelDelta: -100, x: 5, y: 1, width: 24, height: 6 };
+	expect(editor.handleMouse(wheel)?.handled).toBe(true);
+	editor.render(24);
+	expect(editor.scrollOffset).toBe(0);
+	editor.handleMouse({ ...wheel, type: "click", button: "left" });
+	expect(p.target.getCursor()).toEqual({ line: 0, col: 1 });
+	editor.setText("short");
+	editor.render(24);
+	expect(editor.handleMouse(wheel)?.handled).not.toBe(true);
+});
+
 const markdownTheme = Object.fromEntries(["heading", "link", "linkUrl", "code", "codeBlock", "codeBlockBorder", "quote", "quoteBorder", "hr", "listBullet", "bold", "italic", "strikethrough", "underline"].map(key => [key, identity]));
 async function copyConversation(component: any, columns = 28, rows = 6, selection?: { start: { row: number; col: number }; end: { row: number; col: number } }) {
 	const p = prompt("", columns, rows);

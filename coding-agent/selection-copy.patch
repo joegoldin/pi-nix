@@ -158,6 +158,11 @@
  	hasCursor: boolean;
  	cursorPos?: number;
  }
+@@ -507,1 +511,3 @@
+-	private scrollOffset: number = 0;
++	private scrollOffset: number = 0;
++	private maxWheelOffset = 0;
++	private wheelView?: { line: number; col: number; text: string; width: number };
 @@ -839,6 +843,7 @@
  	 * the borders, whose colors and status the editor does not own, are drawn again.
  	 */
@@ -185,6 +190,25 @@
  				const result = known.result;
  				if (top === result[0] && bottom === result[result.length - 1]) {
  					return result.slice();
+@@ -930,5 +938,13 @@
+-		if (cursorLineIndex < this.scrollOffset) {
+-			this.scrollOffset = cursorLineIndex;
+-		} else if (cursorLineIndex >= this.scrollOffset + maxVisibleLines) {
+-			this.scrollOffset = cursorLineIndex - maxVisibleLines + 1;
+-		}
++		// Wheel browsing detaches the viewport, not the insertion point. Follow
++		// the cursor again after navigation, editing or a change in wrapping.
++		this.maxWheelOffset = Math.max(0, layoutLines.length - maxVisibleLines);
++		const view = this.wheelView;
++		if (!view || view.line !== this.state.cursorLine || view.col !== this.state.cursorCol ||
++			view.width !== this.lastWidth || view.text !== this.getText()) {
++			this.wheelView = undefined;
++			if (cursorLineIndex < this.scrollOffset) {
++				this.scrollOffset = cursorLineIndex;
++			} else if (cursorLineIndex >= this.scrollOffset + maxVisibleLines) {
++				this.scrollOffset = cursorLineIndex - maxVisibleLines + 1;
++			}
++		}
 @@ -946,7 +952,9 @@
  		const rightPadding = leftPadding;
  
@@ -237,6 +261,20 @@
  				width,
  				layoutWidth,
  				paddingX: this.paddingX,
+@@ -1036,1 +1058,12 @@
+-	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
++	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
++		// Leave completion rows to their list and short drafts to transcript scrolling.
++		if (event.type === "wheel" && event.wheelDelta && this.maxWheelOffset > 0 &&
++			event.y <= this.renderedVisibleLineCount + 1) {
++			const offset = Math.max(0, Math.min(this.maxWheelOffset, this.scrollOffset + event.wheelDelta));
++			if (offset === this.scrollOffset) return { handled: true, render: false };
++			this.wheelView = {
++				line: this.state.cursorLine, col: this.state.cursorCol, text: this.getText(), width: this.lastWidth,
++			};
++			this.scrollOffset = offset;
++			return { handled: true, render: true };
++		}
 @@ -1438,12 +1450,14 @@
  					if (hasCursorInChunk) {
  						layoutLines.push({
