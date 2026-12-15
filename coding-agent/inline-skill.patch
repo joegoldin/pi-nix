@@ -1,6 +1,6 @@
 --- a/packages/coding-agent/src/core/agent-session.ts
 +++ b/packages/coding-agent/src/core/agent-session.ts
-@@ -2601,14 +2601,25 @@
+@@ -2588,29 +2588,36 @@
  	 * Emits errors via extension runner if file read fails.
  	 */
  	private _expandSkillCommand(text: string): string {
@@ -12,28 +12,86 @@
 -
 -		const skill = this.resourceLoader.getSkills().skills.find((s) => s.name === skillName);
 -		if (!skill) return text; // Unknown skill, pass through
+-
+-		try {
+-			const content = readFileSync(skill.filePath, "utf-8");
+-			const body = stripFrontmatter(content).trim();
+-			const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
+-			return args ? `${skillBlock}\n\n${args}` : skillBlock;
+-		} catch (err) {
+-			// Emit error like extension commands do
+-			this._extensionRunner.emitError({
+-				extensionPath: skill.filePath,
+-				event: "skill_expansion",
+-				error: err instanceof Error ? err.message : String(err),
+-			});
+-			return text; // Return original on error
+-		}
++		if (!text.includes("/skill:")) return text;
 +		const skills = this.resourceLoader.getSkills().skills;
-+		const leading = /^\s*\/skill:([^\s]+)(?=\s|$)/.exec(text);
-+		let args = text;
-+		let skill = leading && skills.find((s) => s.name === leading[1]) || undefined;
-+		if (leading) {
-+			args = text.slice(leading[0].length).trim();
-+		} else {
-+			// Inline completion inserts the canonical spelling. Leave slash paths,
-+			// unknown names and Markdown code alone; keep the surrounding prose.
-+			for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-z0-9-]+)(?=$|\s|[.,!?;:)])/g)) {
-+				if (!match[2]) continue;
-+				skill = skills.find((s) => s.name === match[2]);
-+				if (!skill) return text;
-+				const start = match.index + match[0].indexOf("/skill:");
-+				args = text.slice(0, start) + skill.name + text.slice(match.index + match[0].length);
-+				break;
++		const blocks = new Map<string, string>();
++		let args = "";
++		let cursor = 0;
++		// Scan the original prompt once. Never interpret references in a skill's own body.
++		for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-zA-Z0-9_-]+)(?=$|\s|[.,!?;:)])/g)) {
++			if (!match[2]) continue;
++			const skill = skills.find((s) => s.name === match[2]);
++			if (!skill) continue;
++			const start = match.index + match[0].indexOf("/skill:");
++			args += text.slice(cursor, start);
++			if (args.trim()) args += skill.name;
++			cursor = match.index + match[0].length;
++			if (blocks.has(skill.name)) continue;
++			try {
++				const body = stripFrontmatter(readFileSync(skill.filePath, "utf-8")).trim();
++				blocks.set(skill.name, `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`);
++			} catch (err) {
++				this._extensionRunner.emitError({
++					extensionPath: skill.filePath,
++					event: "skill_expansion",
++					error: err instanceof Error ? err.message : String(err),
++				});
++				return text;
 +			}
 +		}
-+		if (!skill) return text;
++		if (!blocks.size) return text;
++		args = (args + text.slice(cursor)).trim();
++		return [...blocks.values(), args].filter(Boolean).join("\n\n");
+ 	}
  
- 		try {
- 			const content = readFileSync(skill.filePath, "utf-8");
+ 	private async _queueUserInput(
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -4745,7 +4745,12 @@
+ 								),
+ 						);
+-					const skillBlock = parseSkillBlock(textContent);
+-					if (skillBlock) {
++					let remaining = textContent;
++					while (remaining) {
++						const skillBlock = parseSkillBlock(remaining);
++						if (!skillBlock) {
++							addUserText(remaining);
++							break;
++						}
+ 						addRow(() => {
+ 							const component = new SkillInvocationMessageComponent(
+ 								skillBlock,
+@@ -4758,12 +4763,8 @@
+ 							component.setExpanded(this.toolOutputExpanded);
+ 							return component;
+ 						});
+-						if (skillBlock.userMessage) {
+-							addRow(createTranscriptSpacer);
+-							addUserText(skillBlock.userMessage);
+-						}
+-					} else {
+-						addUserText(textContent);
++						remaining = skillBlock.userMessage ?? "";
++						if (remaining) addRow(createTranscriptSpacer);
+ 					}
+ 					if (options?.populateHistory) {
+ 						this.editor.addToHistory?.(textContent);
 --- a/packages/tui/src/components/editor.ts
 +++ b/packages/tui/src/components/editor.ts
 @@ -2757,7 +2757,7 @@

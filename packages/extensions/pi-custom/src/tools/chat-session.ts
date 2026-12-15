@@ -13,7 +13,7 @@ type Step = ChatTurn["activity"][number] & { runningLabel?: string };
 type SkillUse = { path: string; name: string; body: string };
 type ToolResult = Extract<Extract<SessionEntry, { type: "message" }>["message"], { role: "toolResult" }>;
 type ChatReceipt = { id: string; receipt: PeerReceipt; afterReply: boolean };
-interface Projected extends ChatTurn { receipts?: ChatReceipt[]; entryId?: string; claimed?: boolean; skill?: SkillUse; activity: Step[] }
+interface Projected extends ChatTurn { receipts?: ChatReceipt[]; entryId?: string; claimed?: boolean; skills?: SkillUse[]; activity: Step[] }
 const textOnly = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.filter(b => b.type === "text").map(b => b.text).join("\n");
 const oneLine = (text: string) => plain(text).replace(/\s+/g, " ").trim();
 const toolLabels: Record<string, [running: string, done: string]> = {
@@ -101,10 +101,15 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 		if (entry.type === "message") {
 			const m = entry.message;
 			if (m.role === "user") {
-				const text = textOnly(m.content);
-				const skill = parseSkillBlock(text);
-				current = { turnId: entry.id, question: skill ? skill.userMessage ?? "" : text || "[Attachment]", activity: [], idle: true };
-				if (skill) current.skill = { path: skill.location, name: skill.name, body: skill.content };
+				let text = textOnly(m.content);
+				const skills: SkillUse[] = [];
+				while (text) {
+					const skill = parseSkillBlock(text);
+					if (!skill) break;
+					skills.push({ path: skill.location, name: skill.name, body: skill.content });
+					text = skill.userMessage ?? "";
+				}
+				current = { turnId: entry.id, question: text || (skills.length ? "" : "[Attachment]"), skills, activity: [], idle: true };
 				turns.push(current);
 			} else if (current && m.role === "assistant") {
 				if (m.stopReason === "stop") replies.set(entry.id, { turn: current, text: textOnly(m.content) });
@@ -232,15 +237,15 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 				color: text => themeRef.fg("userMessageText", text),
 				bgColor: text => themeRef.bg("userMessageBg", text),
 			}, { preserveOrderedListMarkers: true, preserveBackslashEscapes: true });
-			if (turn.skill) {
-				const skill = turn.skill;
-				const open = openSkill === turn.turnId;
+			for (const skill of turn.skills ?? []) {
+				const id = `${turn.turnId}:${skill.name}`;
+				const open = openSkill === id;
 				const description = pi.getCommands().find(command => command.source === "skill" && command.name === `skill:${skill.name}`)?.description;
 				const body = new Markdown(skillPlain(skill.body), 0, 0, markdown);
 				const card = skillBanner(skillModel({ ...skill, description, state: "success", cwd: ctx.cwd, body: width => [...body.render(width)] }, themeRef), open, themeRef, true);
 				const region = new MouseRegion(card, event => {
 					if (event.type !== "click" || event.button !== "left") return;
-					openSkill = open ? undefined : turn.turnId;
+					openSkill = open ? undefined : id;
 					refresh(ctx); return { handled: true, render: true };
 				});
 				root.addChild(region);

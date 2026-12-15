@@ -31,8 +31,9 @@ const SKILL_COMMAND = "skill:";
 
 function inlineSlash(lines: string[], cursorLine: number, cursorCol: number): string | undefined {
 	const before = lines[cursorLine]?.slice(0, cursorCol) ?? "";
-	if (cursorLine === 0 && before.trimStart().startsWith("/")) return undefined;
-	return /(?:^|\s)(\/(?:skill:)?[a-z\d-]*)$/i.exec(before)?.[1];
+	if (cursorLine === 0 && before.trimStart().startsWith("/") && !before.trimStart().startsWith("/skill:")) return undefined;
+	const slash = /(?:^|\s)(\/(?:skill:)?[a-z\d-]*)$/i.exec(before)?.[1];
+	return cursorLine === 0 && before.trimStart() === slash ? undefined : slash;
 }
 
 export function createCompleter(sources: CompleterSources) {

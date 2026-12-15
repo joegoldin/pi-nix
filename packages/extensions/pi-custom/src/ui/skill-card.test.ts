@@ -60,13 +60,17 @@ test("the native session loads an explicit inline skill without dropping the sur
 	try {
 		const filePath = join(dir, "SKILL.md");
 		writeFileSync(filePath, source);
-		const session = { resourceLoader: { getSkills: () => ({ skills: [{ name: "brainstorming", filePath, baseDir: dir, disableModelInvocation: true }] }) } };
+		const session = { resourceLoader: { getSkills: () => ({ skills: ["brainstorming", "review"].map(name => ({ name, filePath, baseDir: dir, disableModelInvocation: true })) }) } };
 		const expand = (AgentSession.prototype as unknown as { _expandSkillCommand(text: string): string })._expandSkillCommand.bind(session);
 		const prompt = "Read the notes\nand /skill:brainstorming with me.";
 		const expanded = parseSkillBlock(expand(prompt));
 		expect(expanded?.userMessage).toBe("Read the notes\nand brainstorming with me.");
 		expect(expanded?.content).toContain(body);
 		expect(parseSkillBlock(expand("/skill:brainstorming\nwith me"))?.userMessage).toBe("with me");
+		const multi = expand("/skill:brainstorming /skill:review Check /skill:review again.");
+		const [turn] = projectBranch([{ type: "message", id: "multi", message: { role: "user", content: multi } }] as never, false);
+		expect(turn.skills?.map(skill => skill.name)).toEqual(["brainstorming", "review"]);
+		expect(turn.question).toBe("Check review again.");
 		for (const unchanged of ["Say `use /skill:brainstorming`", "See /skill:brainstorming/notes", "Use /skill:missing", "Let's brainstorm."]) {
 			expect(expand(unchanged)).toBe(unchanged);
 		}
@@ -80,7 +84,7 @@ test("Chat projects both activation paths, not an XML user bubble or a generic r
 		{ type: "message", id: "result", message: { role: "toolResult", toolCallId: "read", content: [{ type: "text", text: source }], isError: false } },
 	] as never, false);
 	expect(result[0].question).toBe("What could we build?");
-	expect(result[0].skill).toEqual({ path, name: "brainstorming", body });
+	expect(result[0].skills).toEqual([{ path, name: "brainstorming", body }]);
 	expect(result[0].activity).toEqual([{
 		turnId: "user", label: `Loaded skill: brainstorming — ${description}`,
 		runningLabel: "Loading the brainstorming skill for guidance", state: "done",

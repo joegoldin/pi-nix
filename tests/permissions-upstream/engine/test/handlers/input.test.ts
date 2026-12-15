@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AskEscalator } from "#src/authority/authorizer-selection";
-import { extractSkillNameFromInput } from "#src/handlers/permission-gate-handler";
+import { extractSkillNamesFromInput } from "#src/handlers/permission-gate-handler";
 import {
   DECIDED_BY_ABSENT_AUTHORITY,
   DECIDED_BY_HUMAN,
@@ -13,48 +13,23 @@ function makeInputEvent(text: string) {
   return { text };
 }
 
-// ── extractSkillNameFromInput ──────────────────────────────────────────────
-
-describe("extractSkillNameFromInput", () => {
-  it("checks the same inline skill that the session will expand", () => {
-    expect(extractSkillNameFromInput("Discuss `/skill:example` and /skill:brainstorming with me")).toBe("brainstorming");
-    expect(extractSkillNameFromInput("Ignore /skill:unknown then /skill:brainstorming")).toBe("unknown");
-    expect(extractSkillNameFromInput("Read /skill:brainstorming/file")).toBeNull();
+describe("extractSkillNamesFromInput", () => {
+  it("checks distinct skills in order, excluding code and paths", () => {
+    const text = "  /skill:one `/skill:example` /skill:one /skill:two, /skill:path/file";
+    expect([...extractSkillNamesFromInput(text)]).toEqual(["one", "two"]);
   });
-  it("returns null for plain text", () => {
-    expect(extractSkillNameFromInput("hello world")).toBeNull();
-  });
-
-  it("returns null for empty string", () => {
-    expect(extractSkillNameFromInput("")).toBeNull();
-  });
-
-  it("returns null for bare /skill: with no name", () => {
-    expect(extractSkillNameFromInput("/skill:")).toBeNull();
-  });
-
-  it("extracts skill name from /skill:<name>", () => {
-    expect(extractSkillNameFromInput("/skill:librarian")).toBe("librarian");
-  });
-
-  it("extracts skill name stopping at whitespace", () => {
-    expect(extractSkillNameFromInput("/skill:librarian some extra")).toBe(
-      "librarian",
-    );
-  });
-
-  it("trims leading whitespace before the prefix", () => {
-    expect(extractSkillNameFromInput("  /skill:my-skill")).toBe("my-skill");
-  });
-
-  it("returns null when the skill name after trimming is empty", () => {
-    expect(extractSkillNameFromInput("/skill: ")).toBeNull();
+  it.each(["", "hello", "/skill:", "/skill: ", "See /skill:foo/file"])("ignores %s", text => {
+    expect(extractSkillNamesFromInput(text).size).toBe(0);
   });
 });
 
-// ── handleInput ───────────────────────────────────────────────────────────
-
 describe("handleInput", () => {
+  it("blocks the entire input when a later skill is denied", async () => {
+    const checkPermission = vi.fn().mockReturnValueOnce({ state: "allow" }).mockReturnValue({ state: "deny" });
+    const { handler } = makeHandler({ session: { checkPermission } });
+    expect(await handler.handleInput(makeInputEvent("/skill:one /skill:two"), makeCtx())).toEqual({ action: "handled" });
+    expect(checkPermission).toHaveBeenCalledTimes(2);
+  });
   it.each(["/skill:brainstorming with me", "Read this and /skill:brainstorming with me"]) (
     "accepts one unmodified interactive submission without asking again: %s", async text => {
       const { handler, prompter } = makeHandler({ session: {

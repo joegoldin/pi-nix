@@ -52,6 +52,17 @@ describe("inline skill completion", () => {
 		}
 	});
 
+	it("completes a second fuzzy skill after a leading skill without replacing the first", async () => {
+		for (const start of ["/skill:brainstorming ", "Use /skill:brainstorming and "]) {
+			const line = `${start}/brnrv`;
+			const got = await provider.getSuggestions([line], 0, line.length, { signal });
+			expect(got?.prefix).toBe("/brnrv");
+			const result = provider.applyCompletion([line], 0, line.length, got!.items[0], got!.prefix);
+			expect(result.lines[0].trimEnd()).toBe(`${start}/skill:brainstorming-review`);
+			expect(result.cursorCol).toBe(result.lines[0].length);
+		}
+	});
+
 	it("keeps native slash commands at the start and excludes ordinary commands in prose", async () => {
 		const native = await current.getSuggestions(["/bra"], 0, 4, { signal });
 		expect(await provider.getSuggestions(["/bra"], 0, 4, { signal })).toEqual(native);

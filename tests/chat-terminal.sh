@@ -39,6 +39,8 @@ disable-model-invocation: true
 ---
 Discuss alternatives together.
 SKILL
+mkdir "$work/review"
+sed s/brainstorming/review/g "$work/brainstorming/SKILL.md" > "$work/review/SKILL.md"
 cat > "$work/sample.jsonl" <<'JSON'
 {"type":"session","version":3,"id":"17a16803-7d14-4ece-b3a7-572b586b52de","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}
 {"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
@@ -51,7 +53,7 @@ cat > "$work/sample.jsonl" <<'JSON'
 {"type":"custom","id":"display","parentId":"mark","timestamp":"2026-01-01T00:00:04Z","customType":"pi-custom:chat-reply","data":{"entryId":"reply","result":{"text":"Delivery unknown.\n\n[Invoice](https://example.test/invoice)\n\n| Page | Price |\n|---|---|\n| A | $14 |\n\n## What I checked\n\nInvoice total verified.","tokens":10,"elapsedMs":8,"fallback":false}}}
 JSON
 cd "$work"
-tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --skill "$work/brainstorming" --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
+tmux -S "$socket" -f /dev/null new-session -d -x 32 -y 24 -s test "$pi" --model fixture/fixture --offline --no-approve --no-extensions --no-mcp --no-skills --skill "$work/brainstorming" --skill "$work/review" --no-tools --no-context-files --session "$work/sample.jsonl" -e "$work/extension.ts"
 screen() { tmux -S "$socket" capture-pane -t test -p; }
 wait_for() {
   for ((i=0; i<100; i++)); do
@@ -117,3 +119,12 @@ wait_for 'skill:brainstorming'
 tmux -S "$socket" send-keys -t test Tab
 wait_for 'Read the notes and /skill:brainstorming'
 printf 'Packaged Pi: fuzzy inline skill suggestion and Tab replacement verified offline.\n'
+tmux -S "$socket" send-keys -t test C-u
+tmux -S "$socket" send-keys -t test -l '/brnstr'
+wait_for 'skill:brainstorming'
+tmux -S "$socket" send-keys -t test Tab
+wait_for '/skill:brainstorming'
+tmux -S "$socket" send-keys -t test -l '/rvw'
+wait_for 'skill:review'
+tmux -S "$socket" send-keys -t test Tab
+wait_for '/skill:brainstorming /skill:review'

@@ -84,8 +84,8 @@ export class PermissionGateHandler {
   ): Promise<InputEventResult> {
     this.session.activate(ctx);
 
-    const skillName = extractSkillNameFromInput(event.text);
-    if (!skillName) {
+    const names = extractSkillNamesFromInput(event.text);
+    if (!names.size) {
       return { action: "continue" };
     }
 
@@ -97,16 +97,17 @@ export class PermissionGateHandler {
         }
       },
     };
-    const outcome = await this.skillInputPipeline.evaluate(
-      skillName,
-      agentName,
-      notifier,
-      this.runner,
-      ctx.mode === "tui" && event.source === "interactive" && event.unmodifiedInteractiveInput === true,
-    );
-    return outcome.action === "block"
-      ? { action: "handled" }
-      : { action: "continue" };
+    for (const skillName of names) {
+      const outcome = await this.skillInputPipeline.evaluate(
+        skillName,
+        agentName,
+        notifier,
+        this.runner,
+        ctx.mode === "tui" && event.source === "interactive" && event.unmodifiedInteractiveInput === true,
+      );
+      if (outcome.action === "block") return { action: "handled" };
+    }
+    return { action: "continue" };
   }
 }
 
@@ -169,17 +170,11 @@ export function getEventInput(event: unknown): unknown {
   return {};
 }
 
-/**
- * Parse a `/skill:<name>` prefix from user input.
- * Returns the skill name, or null if the text is not a skill invocation.
- */
-export function extractSkillNameFromInput(text: string): string | null {
-  // Keep this boundary identical to the packaged session's inline-skill
-  // parser: the permission decision must cover the skill that actually loads.
-  const leading = /^\s*\/skill:([^\s]+)(?=\s|$)/.exec(text);
-  if (leading) return leading[1];
-  for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-z0-9-]+)(?=$|\s|[.,!?;:)])/g)) {
-    if (match[2]) return match[2];
+// Match the packaged session's parser so every expanded skill is checked.
+export function extractSkillNamesFromInput(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of text.matchAll(/(`+)[\s\S]*?\1|(?:^|\s)\/skill:([a-zA-Z0-9_-]+)(?=$|\s|[.,!?;:)])/g)) {
+    if (match[2]) names.add(match[2]);
   }
-  return null;
+  return names;
 }
