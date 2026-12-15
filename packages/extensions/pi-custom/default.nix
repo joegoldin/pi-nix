@@ -13,6 +13,15 @@ mkPiExtension {
   bunLock = ./bun.lock;
   bunNix = ./bun.nix;
 
+  # Bolt bundles JS into $bunfs, but FFF's dlopen target lives in this store
+  # output. Resolve its optional platform package from here, not the bundle.
+  postInstall = ''
+    fff="$out/node_modules/@ff-labs/fff-bun"
+    substituteInPlace "$fff/src/download.ts" "$fff/dist/index.js" \
+      --replace-fail 'createRequire(join(getPackageDir(), "package.json"))' \
+                     "createRequire(\"$out/package.json\")"
+  '';
+
   entrypoints = [ "src/index.ts" ];
 
   meta = {

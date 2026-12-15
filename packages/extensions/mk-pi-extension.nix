@@ -69,6 +69,8 @@
   # upstream edit that moves a patch target breaks the build rather than
   # silently reverting whatever the patch was protecting.
   patchPhaseExtra ? "",
+  # Adjust an installed dependency after bun has selected the host platform.
+  postInstall ? "",
   # Escape hatch for an extension that supplies no promptSnippet or
   # promptGuidelines of its own. Normally null.
   promptFragment ? null,
@@ -115,7 +117,7 @@ let
     else
       stdenv.mkDerivation {
         pname = "pi-ext-${slug}";
-        inherit version;
+        inherit version postInstall;
         src = if src != null then src else tarball;
 
         nativeBuildInputs = [
@@ -168,7 +170,9 @@ let
           # puts their hoisted dependencies outside the module search path.
           (
             if
-              builtins.elem pname [
+              # A postInstall patch needs writable files, not store symlinks.
+              postInstall != ""
+              || builtins.elem pname [
                 "pi-web-access"
                 "pi-mcp-adapter"
               ]
