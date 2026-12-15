@@ -104,6 +104,44 @@ test("real Pi settles once, toggles during a tool call, and replays without a mo
 	} finally { session?.dispose(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("chat keeps live and replayed tool details on one phone row per step", () => {
+	initTheme("dark");
+	const manager = SessionManager.inMemory();
+	manager.appendMessage({ role: "user", content: "Check", timestamp: 0 });
+	const calls = [
+		["read", { path: "/private/src/main.ts", offset: 42 }],
+		["edit", { path: "src/view.ts", edits: [{ newText: opaque }, {}] }],
+		["bash", { command: `cd /private && git diff ${opaque}` }],
+		["bg_run", { name: "Check\n資料 builds", command: opaque }],
+		["write", { path: `src/${"資料".repeat(20)}.ts`, content: opaque }],
+	];
+	manager.appendMessage({ role: "assistant", content: calls.map(([name, args], i) => ({ type: "toolCall", name, arguments: args, id: String(i) })) } as never);
+	for (const i of [0, 1, 2, 3]) manager.appendMessage({ role: "toolResult", toolCallId: String(i), toolName: String(calls[i][0]), content: [], timestamp: 0, isError: i === 1 });
+	const events: Record<string, Function> = {};
+	let projection: any, chat!: Function;
+	registerChatView({ on(event: string, fn: Function) { events[event] = fn; }, registerCommand(_: string, c: any) { chat = c.handler; }, registerShortcut() {} } as never, { chatView: "chat" });
+	const ctx = { mode: "tui", cwd: process.cwd(), sessionManager: manager, ui: { setChatProjection(factory: Function) {
+		projection = factory({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s });
+	} } };
+	events.session_start({}, ctx);
+	events.agent_start({}, ctx);
+	try {
+		for (const width of [24, 32, 100]) {
+			const rows: string[] = projection.render(width).filter((s: string) => s.trim());
+			expect(rows).toHaveLength(6);
+			expect(rows.every(row => visibleWidth(row) <= width)).toBe(true);
+			const screen = rows.join("\n");
+			for (const text of ["Read main.ts:42", "× Edited view.ts", "Ran git diff", "Started Check 資料", "Writing 資料"]) expect(screen).toContain(text);
+			expect(screen).not.toContain(opaque);
+			expect(screen).not.toContain("/private");
+			if (width === 100) expect(screen).toContain("view.ts · 2 edits — failed");
+		}
+		events.agent_settled({}, ctx);
+		chat("activity", ctx);
+		expect(projection.render(24).filter((s: string) => s.trim())).toHaveLength(7);
+	} finally { events.session_shutdown(); }
+});
+
 test("only explicitly referenced bounded screenshots render", () => {
 	const screenshot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5pEs8AAAAASUVORK5CYII=", "base64");
 	const turn = { turnId: "u", question: "Compare", activity: [], artifacts: [{ label: "Delivery quote", ref: "quote" }] };

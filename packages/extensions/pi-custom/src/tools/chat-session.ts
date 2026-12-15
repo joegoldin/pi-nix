@@ -27,6 +27,51 @@ const toolLabels: Record<string, [running: string, done: string]> = {
 	web_fetch: ["Reading a web source for the response", "Reviewed a web source"],
 	ask_user_question: ["Waiting for your answer before continuing", "Asked a question"],
 };
+const action = (running: string, done: string, target: string): [string, string] => [`${running} ${target}`, `${done} ${target}`];
+function fileLabels(tool: string, args: Record<string, unknown>, path: string): [string, string] | undefined {
+	const leaf = basename(path);
+	const parent = basename(dirname(path));
+	const file = parent && parent !== "." && /^(index|default|mod|README|SKILL)\./i.test(leaf) ? `${parent}/${leaf}` : leaf;
+	if (file) {
+		if (tool === "read") return action("Reading", "Read", file + (typeof args.offset === "number" ? `:${args.offset}` : ""));
+		if (tool === "write") return action("Writing", "Wrote", file);
+		if (tool === "edit") {
+			const count = Array.isArray(args.edits) ? args.edits.length : 0;
+			return action("Editing", "Edited", file + (count > 1 ? ` · ${count} edits` : ""));
+		}
+		if (tool === "grep") return action("Searching", "Searched", file);
+		if (tool === "find") return action("Looking in", "Looked in", file);
+	}
+}
+
+// Show the executable, never arbitrary arguments, assignments or script bodies.
+function shellTarget(input: string) {
+	const command = input.trimStart().replace(/^cd\s+[\w./~-]+\s*(?:&&|;)\s*/, "");
+	const program = /^(?:[\w./~-]+\/)?([a-zA-Z][\w.+-]{0,31})(?=\s|[;&|]|$)/.exec(command);
+	if (!program) return;
+	if (!/^(git|jj|nix|bun|npm|pnpm|cargo|gh|rex|just)$/.test(program[1])) return program[1];
+	const verb = /^\s+(status|diff|log|show|fetch|push|pull|commit|add|test|run|build|check|eval|flake|install|update|pr|git|bookmark|list|send|read)(?=\s|[;&|]|$)/.exec(command.slice(program[0].length))?.[1];
+	return verb ? `${program[1]} ${verb}` : program[1];
+}
+
+function activityLabels(tool: string, args: Record<string, unknown>): [string, string] {
+	const field = (key: string) => typeof args[key] === "string" ? oneLine(args[key]) : "";
+	if (typeof args.path === "string") {
+		const labels = fileLabels(tool, args, field("path").replaceAll("\\", "/"));
+		if (labels) return labels;
+	}
+	if (tool === "bash" && typeof args.command === "string") {
+		const target = shellTarget(args.command);
+		if (target) return action("Running", "Ran", target);
+	}
+	if (tool === "bg_run" && field("name")) return action("Starting", "Started", field("name"));
+	if (tool === "bg_kill") return action("Stopping", "Stopped", field("taskId") || "background job");
+	if (tool === "bg_logs") return action("Reading logs:", "Read logs:", field("taskId") || "background job");
+	if (tool === "bg_status") return action("Checking", "Checked", field("taskId") || "background jobs");
+	if (tool === "ask_for_approval") return action("Requesting approval for", "Requested approval for", field("denialId") || "action");
+	const name = oneLine(tool).replaceAll("_", " ");
+	return Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : [`Using ${name} to continue the task`, `Ran ${name}`];
+}
 function thinkingHeadings(content: readonly { type: string; thinking?: string }[]): string[] {
 	const headings = content.flatMap(part => part.type === "thinking" ? (part.thinking ?? "").split("\n") : [])
 		.map(line => /^\s*\*\*([^*\r\n]{3,120})\*\*\s*$/.exec(line)?.[1])
@@ -85,8 +130,7 @@ export function projectBranch(branch: SessionEntry[], live: boolean, streaming: 
 						sent.set(b.id, receipt);
 						continue;
 					}
-					const name = oneLine(b.name).replaceAll("_", " ");
-					const [runningLabel, label] = Object.hasOwn(toolLabels, b.name) ? toolLabels[b.name] : [`Using ${name} to continue the task`, `Ran ${name}`];
+					const [runningLabel, label] = activityLabels(b.name, b.arguments);
 					const fact: Step = { turnId: current.turnId, label, runningLabel, state: "running" };
 					const path = b.name === "read" ? skillReadPath(b.arguments) : undefined;
 					const skill = path ? oneLine(basename(dirname(path))) || "SKILL.md" : undefined;
@@ -129,8 +173,10 @@ function profile(): { chatView?: string; chatShortcut?: string } {
 }
 
 class ProcessLoader extends Loader {
-	// The timeline owns its own spacing; Loader normally inserts a leading row.
-	override render(width: number): string[] { return super.render(width).slice(1); }
+	// Loader normally adds a spacer and wraps its message like paragraph text.
+	declare private line: string;
+	override setText(text: string) { this.line = text; }
+	override render(width: number): string[] { return [truncateToWidth(` ${this.line}`, width, "…")]; }
 }
 
 function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], open: boolean,
@@ -161,8 +207,8 @@ function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], op
 			while (!step.heading && steps[i + 1]?.state === "done" && !steps[i + 1].heading && steps[i + 1].label === step.label) { i++; count++; }
 			text = `✓ ${step.label}${count > 1 ? ` · ×${count}` : ""}`;
 		} else if (step.state === "failed") text = `× ${step.label} — failed`;
-		else text = `· ${running}${idle ? " — not completed" : "…"}`;
-		rows.push(new Text(theme.fg("muted", text), 1, 0));
+		else text = idle ? `· Unfinished: ${running}` : `· ${running}…`;
+		rows.push({ render: width => [theme.fg("muted", truncateToWidth(` ${text}`, width, "…"))], invalidate() {} });
 	}
 	if (!idle && !active) rows.push(spinner(steps.length ? "Putting the findings together for your response…" : "Working out how to answer your request…"));
 	return rows;

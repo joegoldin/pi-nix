@@ -38,7 +38,7 @@ SKILL
 cat > "$work/sample.jsonl" <<'JSON'
 {"type":"session","version":3,"id":"17a16803-7d14-4ece-b3a7-572b586b52de","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}
 {"type":"message","id":"user","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"Which delivered price?","timestamp":1}}
-{"type":"message","id":"calls","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"thinking","thinking":"**Checking the price evidence**\nNot a public heading."},{"type":"toolCall","id":"a","name":"read","arguments":{"path":"/tmp/brainstorming/SKILL.md"}},{"type":"toolCall","id":"b","name":"bash","arguments":{"command":"private command arguments"}},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"other private command arguments"}}],"stopReason":"toolUse","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
+{"type":"message","id":"calls","parentId":"user","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","api":"anthropic-messages","provider":"fixture","model":"fixture","content":[{"type":"thinking","thinking":"**Checking the price evidence**\nNot a public heading."},{"type":"toolCall","id":"a","name":"read","arguments":{"path":"/tmp/brainstorming/SKILL.md"}},{"type":"toolCall","id":"b","name":"bash","arguments":{"command":"git status private command arguments"}},{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"git status other private command arguments"}}],"stopReason":"toolUse","timestamp":2,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}}
 {"type":"message","id":"skill","parentId":"calls","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"a","toolName":"read","content":[{"type":"text","text":"---\nname: brainstorming\ndescription: Compare alternatives.\n---\nPrivate skill instructions."}],"isError":false,"timestamp":2}}
 {"type":"message","id":"shell1","parentId":"skill","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"b","toolName":"bash","content":[{"type":"text","text":"Raw command output."}],"isError":false,"timestamp":2}}
 {"type":"message","id":"shell2","parentId":"shell1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"toolResult","toolCallId":"c","toolName":"bash","content":[{"type":"text","text":"More raw command output."}],"isError":false,"timestamp":2}}
@@ -101,7 +101,7 @@ wait_for '✓ Checking the price evidence' hidden
 tmux -S "$socket" send-keys -t test C-o
 wait_for '✓ Checking the price evidence'
 wait_for '✓ Loaded skill: brainstorming — Compare alternatives.'
-wait_for '✓ Ran a shell command · ×2'
+wait_for '✓ Ran git status · ×2'
 ! screen | grep -Eq 'private command arguments|raw command output|Private skill instructions|Not a public heading' || exit 1
 tmux -S "$socket" send-keys -t test C-o
 wait_for '✓ Checking the price evidence' hidden
