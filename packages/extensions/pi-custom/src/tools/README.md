@@ -14,9 +14,9 @@ model and starts a follow-up turn, so it never polls. `bg_status`, `bg_logs`
 `/kill <id>` do the same at the keyboard. Tasks live for the session.
 
 Tool results and completion notices use the shared custom cards and theme.
-The dock shows one compact Jobs summary, clickable to reveal up to five task names and their outcomes. Ctrl+O shows all
-jobs, including acknowledged history, and restores the local view when folded.
-Acknowledged results disappear from the dock and Rex metadata, not history.
+Click Jobs to see up to five jobs, running first and newest first within each group.
+Ctrl+O uses the same limit but includes recent jobs you’ve already seen. Fold it to return to the local view.
+Open `/jobs` for the full session history, newest first, including jobs outside the 100 most recent live records.
 Automatic follow-up results remain working until consumed by the next turn. Select a job in `/jobs`, click an expanded dock row, or enter `/logs <id>` to read its log. The log opens at the latest output, with the job outcome pinned above it. Scroll with the wheel, arrows, Page Up/Down or Home/End. Escape closes the inspector from either screen. Enter returns to the selected row in `/jobs`, or closes a log opened directly. Click the dock’s `+N more` row to browse all jobs. Expanded receipts retain the file path after the session's live job IDs expire.
 
 Set `programs.pi.coding-agent.custom.terminalHost` to a `pi-terminal-host`

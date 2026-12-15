@@ -7,7 +7,7 @@ The [lookbook](../scripts/ui-lookbook/catalog.py) is a set of design specimens. 
 | Where | What to look for | Owner |
 |---|---|---|
 | Launch | The human name identifies the command. A successful launch is **not** a passed check. | `pi-custom/src/ui/tools.ts`, `tools/bg.ts` |
-| Jobs dock | Click the heading to expand. Click a job, not the heading, to inspect its log. Click `+N more` for all jobs. Ctrl+O also exposes acknowledged history. | `tools/bg-ui.ts` |
+| Jobs dock | Click the heading to expand. Click a job, not the heading, to inspect its log. Ctrl+O shows up to five jobs, running first. Click `+N more` or enter `/jobs` for the full session history. | `tools/bg-ui.ts` |
 | `/jobs` | Select by name and status. The ID distinguishes jobs with the same name. Selecting a job reads its output; Enter returns to that row and Escape closes the inspector. Neither action restarts or cancels the command. | `tools/bg.ts` |
 | `/logs ID` | Bounded snapshot of stdout and stderr, opened at the latest output. The outcome stays visible while scrolling. The file path is available for the rest. Empty output, truncated output and a missing file are distinct. | `tools/bg.ts`, `tools/bg-format.ts` |
 | `bg_status`, `bg_logs`, `bg_kill` | The visual card describes the underlying job. The model receives the machine-readable task metadata separately. Only the kill action stops the job. | `ui/tools.ts`, `tools/bg.ts` |

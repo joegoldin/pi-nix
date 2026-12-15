@@ -162,14 +162,70 @@ test("a failed job receipt names the job and exit once; selecting it reads the a
   } finally { await listeners.get("session_shutdown")(); await rm(cwd, { recursive: true, force: true }); }
 });
 
+test("/jobs keeps the oldest log after the live task cache fills", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { EventEmitter } = await import("node:events");
+  const { registerBackgroundTasks } = await import("./bg.ts");
+  const cwd = await mkdtemp(join(tmpdir(), "pi-history-"));
+  const tools = new Map(), commands = new Map();
+  let receipt = Promise.withResolvers<void>();
+  let log = "";
+  const ctx = { cwd, mode: "print", hasUI: true, sessionManager: { getSessionId: () => "history" }, ui: {
+    select(_title: string, labels: string[]) {
+      expect(labels).toHaveLength(101);
+      expect(labels[0]).toStartWith("Job 100 · Completed");
+      expect(labels.at(-1)).toStartWith("Job 0 · Completed");
+      return labels.at(-1);
+    },
+    notify(message: string) { log = message; },
+  } };
+  registerBackgroundTasks({ registerTool(t: any) { tools.set(t.name, t); }, registerCommand(n: string, c: any) { commands.set(n, c); },
+    registerMessageRenderer() {}, on() {}, sendMessage() { receipt.resolve(); },
+    events: { emit(name: string, event: any) {
+      if (name !== "pi-custom:background-terminal") return;
+      event.provide(({ append, command }: any) => {
+        const child = new EventEmitter();
+        append(Buffer.from(command));
+        queueMicrotask(() => child.emit("close", 0, null));
+        return { child };
+      });
+    } },
+  } as never);
+  try {
+    for (let i = 0; i <= 100; i++) {
+      receipt = Promise.withResolvers<void>();
+      await tools.get("bg_run").execute("call", { name: `Job ${i}`, command: `output ${i}` }, undefined, undefined, ctx);
+      await receipt.promise;
+    }
+    await commands.get("jobs").handler("", ctx);
+    expect(log).toContain("output 0");
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+
 test("expanded dock rows inspect the displayed job, without changing expansion", () => {
   const inspected: string[] = [];
   const widget = taskWidget(() => [task, { ...task, id: "b456" }], new Set(), theme, () => true, () => {}, id => inspected.push(id));
   widget.render(50);
   widget.handleMouse({ type: "click", button: "left", y: 2 } as never);
-  expect(inspected).toEqual(["b456"]);
+  expect(inspected).toEqual([task.id]);
 });
 
+
+test("Ctrl+O pins running jobs and limits the dock to five newest-first rows", () => {
+  const tasks = Array.from({ length: 34 }, (_, i) => ({ ...task, id: `b${i}`, name: `Job ${i}` }));
+  tasks[0]!.status = "running";
+  let browsed = 0;
+  const widget = taskWidget(() => tasks, new Set(tasks.map(t => t.id)), theme, () => true, () => {}, undefined, () => browsed++);
+  const rows = widget.render(80);
+  expect(rows).toHaveLength(7);
+  expect(rows[0]).toContain("1 running · 33 failed");
+  expect(rows.slice(1, 6).map(row => row.split(" · ").at(-1))).toEqual(["b0", "b33", "b32", "b31", "b30"]);
+  expect(rows[6]).toContain("+29 more · /jobs");
+  widget.handleMouse({ type: "click", button: "left", y: 6 } as never);
+  expect(browsed).toBe(1);
+});
 
 test("the overflow row opens all jobs without collapsing the dock", () => {
   let browsed = 0;

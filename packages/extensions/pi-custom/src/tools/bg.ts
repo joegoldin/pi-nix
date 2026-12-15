@@ -48,12 +48,15 @@ interface Terminal {
 
 type TerminalProvider = (job: { cwd: string; shell: string; command: string; append(data: Buffer): void }) => Terminal;
 
-interface Task extends TaskSnapshot {
+interface LogJob extends TaskSnapshot {
 	absOutputPath: string;
+	terminal?: Terminal;
+}
+
+interface Task extends LogJob {
 	notify: boolean;
 	trigger: boolean;
 	child?: ChildProcess;
-	terminal?: Terminal;
 	stream?: WriteStream;
 	bytes: number;
 	killKind?: KillKind;
@@ -63,7 +66,7 @@ interface Task extends TaskSnapshot {
 	resolveDone: () => void;
 }
 
-function snapshot(t: Task): TaskSnapshot {
+function snapshot(t: LogJob): TaskSnapshot {
 	const { id, name, command, description, status, pid, exitCode, signal, error, startTime, endTime, outputPath } = t;
 	return { id, name, command, description, status, pid, exitCode, signal, error, startTime, endTime, outputPath, absoluteOutputPath: t.absOutputPath };
 }
@@ -81,6 +84,9 @@ export interface WorkResultJobs {
 
 export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResultJobs): { running(): number } {
 	const tasks = new Map<string, Task>();
+	// Keep log metadata for /jobs, not process handles or terminal buffers.
+	const archived = new Map<string, LogJob>();
+	const archivedCounts = new Map<TaskSnapshot["status"], number>();
 	const seen = new Set<string>();
 	// Pinned to the first task's cwd for the session, so output stays in one
 	// place even if the working directory changes.
@@ -122,7 +128,13 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 
 	function prune(): void {
 		const finished = list().filter((t) => t.status !== "running").sort((a, b) => a.startTime - b.startTime);
-		while (tasks.size > MAX_RECENT_TASKS && finished.length) tasks.delete(finished.shift()!.id);
+		while (tasks.size > MAX_RECENT_TASKS && finished.length) {
+			const t = finished.shift()!;
+			archived.set(t.id, { ...snapshot(t), absOutputPath: t.absOutputPath });
+			archivedCounts.set(t.status, (archivedCounts.get(t.status) ?? 0) + 1);
+			tasks.delete(t.id);
+			seen.delete(t.id);
+		}
 	}
 
 	function signalGroup(t: Task, signal: NodeJS.Signals): void {
@@ -204,7 +216,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		const dir = directory(ctx);
 		let id = "";
 		do id = `b${randomBytes(4).toString("hex")}`;
-		while (tasks.has(id));
+		while (tasks.has(id) || archived.has(id));
 		const absOutputPath = join(dir, `${id}.output`);
 		let resolveDone = () => {};
 		const t: Task = {
@@ -274,7 +286,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		if (timedOut) throw new Error(`Task ${t.id} did not exit within ${STOP_WAIT_MS / 1000}s after cancellation`);
 	}
 
-	function readLog(t: Task, maxBytes: number, tail: boolean): { text: string; total: number; read: number } {
+	function readLog(t: LogJob, maxBytes: number, tail: boolean): { text: string; total: number; read: number } {
 		if (!existsSync(t.absOutputPath)) throw new Error(`Output file does not exist for ${t.id}: ${t.outputPath}`);
 		const total = statSync(t.absOutputPath).size;
 		const read = Math.min(total, maxBytes);
@@ -431,7 +443,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 	});
 
 	const overlay = { overlay: true, overlayOptions: { width: "90%", anchor: "center", modalInput: true } } as const;
-	async function showLog(t: Task, ctx: ExtensionContext, bytes?: number, back = false) {
+	async function showLog(t: LogJob, ctx: ExtensionContext, bytes?: number, back = false) {
 		let timer: ReturnType<typeof setInterval> | undefined;
 		try {
 			const terminal = ctx.mode === "tui" && bytes === undefined ? t.terminal : undefined;
@@ -464,8 +476,8 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 	}
 
 	async function showJobs(ctx: ExtensionContext) {
-		const jobs = list().reverse();
-		for (const t of jobs) if (t.status !== "running") seen.add(t.id);
+		const jobs = [...archived.values(), ...list()].reverse().sort((a, b) => b.startTime - a.startTime);
+		for (const t of tasks.values()) if (t.status !== "running") seen.add(t.id);
 		refreshStatus();
 		if (!ctx.hasUI || !jobs.length) return ctx.ui.notify(formatSnapshotList(jobs), "info");
 		if (ctx.mode !== "tui") {
@@ -485,7 +497,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 	}
 
 	pi.registerCommand("jobs", {
-		description: "Inspect background jobs and open their logs",
+		description: "Browse this session’s background jobs and open their logs",
 		handler: (_args, ctx) => showJobs(ctx),
 	});
 
@@ -531,7 +543,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		ctx.ui.setStatus(STATUS_KEY, undefined);
 		if (ctx.mode === "tui") ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => {
 			repaint = () => tui.requestRender();
-			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint, id => { const t = tasks.get(id); if (t) void showLog(t, ctx); }, () => { void showJobs(ctx); });
+			return taskWidget(() => list().map(snapshot), seen, theme as never, () => ctx.ui.getToolsExpanded(), repaint, id => { const t = tasks.get(id); if (t) void showLog(t, ctx); }, () => { void showJobs(ctx); }, archivedCounts);
 		}, { placement: "belowEditor" });
 		refreshStatus();
 	});

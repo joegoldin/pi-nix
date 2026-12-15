@@ -43,7 +43,7 @@ export function taskNotification(task: TaskSnapshot, theme: UiTheme, expanded: b
 }
 
 /** Show one summary, with job names and outcomes on demand. */
-export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string>, theme: UiTheme, expanded: () => boolean, repaint: () => void, inspect?: (id: string) => void, browse?: () => void) {
+export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string>, theme: UiTheme, expanded: () => boolean, repaint: () => void, inspect?: (id: string) => void, browse?: () => void, archived: ReadonlyMap<TaskStatus, number> = new Map()) {
 	let open = false;
 	let moreRow = -1;
 	let rowIds: string[] = [];
@@ -54,18 +54,23 @@ export function taskWidget(tasks: () => TaskSnapshot[], seen: ReadonlySet<string
 			const full = expanded();
 			const visible = tasks().filter(task => full || task.status === "running" || !seen.has(task.id));
 			if (!visible.length) return [];
+			let total = 0;
 			const counts = (Object.keys(icons) as TaskStatus[]).map(status => {
-				const count = visible.filter(task => task.status === status).length;
+				const count = visible.filter(task => task.status === status).length + (full ? archived.get(status) ?? 0 : 0);
+				total += count;
 				return count ? theme.fg(colours[status], `${count} ${status}`) : "";
 			}).filter(Boolean).join(theme.fg("dim", " · "));
 			const rows = [theme.bold(`${open || full ? "▾" : "▸"} Jobs`) + theme.fg("muted", " · ") + counts];
 			if (open || full) {
-				const chosen = full ? visible : visible.slice(0, 5);
+				// Tasks arrive in launch order. Keep long-running jobs in view even after newer jobs finish.
+				const newest = visible.reverse();
+				const chosen = [...newest.filter(task => task.status === "running"), ...newest.filter(task => task.status !== "running")].slice(0, 5);
+				const hidden = total - chosen.length;
 				rowIds = chosen.map(task => task.id);
 				for (const [index, task] of chosen.entries()) rows.push(theme.fg("dim", index === chosen.length - 1 ? "└─ " : "├─ ") + taskLabel(task, theme));
-				if (chosen.length < visible.length) {
+				if (hidden) {
 					moreRow = rows.length;
-					rows.push(theme.fg("accent", `   +${visible.length - chosen.length} more · /jobs`));
+					rows.push(theme.fg("accent", `   +${hidden} more · /jobs`));
 				}
 			}
 			return rows.map(row => truncateToWidth(row, width, "…"));
