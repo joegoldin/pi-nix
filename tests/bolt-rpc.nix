@@ -13,6 +13,16 @@ in
 pkgs.runCommand "pi-bolt-native-rpc" { nativeBuildInputs = [ pkgs.jq ]; } ''
   export HOME="$TMPDIR/home" PI_CODING_AGENT_DIR="$TMPDIR/agent" PI_OFFLINE=1
   mkdir -p "$HOME" "$PI_CODING_AGENT_DIR"
+  # Inspect the environment passed to Bolt without relying on the builder's PATH.
+  (
+    PATH=
+    exec() {
+      for tool in fd rg git ssh node npm; do
+        command -v "$tool" >/dev/null || exit 1
+      done
+    }
+    source ${host}/bin/pi
+  )
   cp ${host}/share/pi-bolt/profile-inputs.json "$PI_CODING_AGENT_DIR/settings.json"
   jq -e 'length == 2 and all(.[]; .loaded == true)' ${host}/share/pi-bolt/compiled-extensions.json
   printf '%s\n' '{"type":"get_state","id":"native"}' | ${host}/bin/pi --offline --mode rpc --no-session > rpc.jsonl

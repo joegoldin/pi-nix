@@ -13,6 +13,7 @@
   platform,
   sdk,
   runtimeHash,
+  runtimeBins,
   fixDarwinIcu,
 }:
 { packages, extensions }:
@@ -84,7 +85,8 @@ runCommand "pi-bolt-with-extensions-${release.version}"
     if grep -E ': (not compiled in|passed over):| left to load from their files' compile.log; then exit 1; fi
     mv compiled "$out/libexec/pi-bolt"
     makeWrapper "$out/libexec/pi-bolt/pi" "$out/bin/pi" \
-      --set PIBOLT_NO_AUTO_UPDATE 1 --set PI_SKIP_VERSION_CHECK 1
+      --set PIBOLT_NO_AUTO_UPDATE 1 --set PI_SKIP_VERSION_CHECK 1 \
+      --suffix PATH : ${runtimeBins}
     PIBOLT_COMPILE_CHECK="$TMPDIR/loaded.json" "$out/bin/pi" --offline --help >/dev/null
     jq -e 'length > 0 and all(.[]; .loaded == true and .failed == null)' "$TMPDIR/loaded.json" >/dev/null || {
       jq '.[] | select(.loaded != true or .failed != null)' "$TMPDIR/loaded.json" >&2

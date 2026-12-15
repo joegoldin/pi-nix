@@ -18,6 +18,13 @@
 }:
 let
   boltVersion = "1.4.9";
+  runtimeBins = lib.makeBinPath [
+    fd
+    ripgrep
+    gitMinimal
+    openssh
+    nodejs
+  ];
   targets = {
     aarch64-darwin = {
       platform = "darwin-arm64";
@@ -73,15 +80,7 @@ let
       makeWrapper "$out/libexec/pi-bolt/pi" "$out/bin/pi" \
         --set PI_SKIP_VERSION_CHECK 1 \
         --set PIBOLT_NO_AUTO_UPDATE 1 \
-        --suffix PATH : ${
-          lib.makeBinPath [
-            fd
-            ripgrep
-            gitMinimal
-            openssh
-            nodejs
-          ]
-        }
+        --suffix PATH : ${runtimeBins}
       runHook postInstall
     '';
     doInstallCheck = true;
@@ -102,7 +101,12 @@ let
         hash = target.kitHash;
       };
       withExtensions = callPackage ./bolt-extensions.nix {
-        inherit release fixDarwinIcu sdk;
+        inherit
+          release
+          fixDarwinIcu
+          sdk
+          runtimeBins
+          ;
         inherit (target) platform runtimeHash;
       };
     };
