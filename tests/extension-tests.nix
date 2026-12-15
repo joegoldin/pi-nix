@@ -215,6 +215,7 @@ let
 in
 lib.mapAttrs mkTest {
   pi-voice = ../packages/extensions/pi-voice;
+  pi-terminal = ../packages/extensions/pi-terminal;
   pi-fast = ../packages/extensions/pi-fast;
   pi-foreign-skills = ../packages/extensions/pi-foreign-skills;
 }

@@ -778,10 +778,15 @@ let
     else
       custom.clipboardCommand;
 
-  customEnv = lib.optionalAttrs custom.enable {
-    PI_CUSTOM_CLIPBOARD.value = customClipboardOverride;
-    PI_CUSTOM_GIT_EDITOR.value = custom.gitEditorCommand;
-  };
+  terminalEnabled = custom.enable && custom.terminalHost != null;
+  customEnv =
+    lib.optionalAttrs custom.enable {
+      PI_CUSTOM_CLIPBOARD.value = customClipboardOverride;
+      PI_CUSTOM_GIT_EDITOR.value = custom.gitEditorCommand;
+    }
+    // lib.optionalAttrs terminalEnabled {
+      PI_TERMINAL_HOST.value = lib.getExe custom.terminalHost;
+    };
 
   fastModeEntrypoints = lib.optionals cfg.fastMode.enable cfg.fastMode.package.passthru.piEntrypoint;
 
@@ -798,7 +803,9 @@ let
     }
   );
 
-  customEntrypoints = lib.optionals custom.enable custom.package.passthru.piEntrypoint;
+  customEntrypoints =
+    lib.optionals custom.enable custom.package.passthru.piEntrypoint
+    ++ lib.optionals terminalEnabled self.packages.${system}.ext-pi-terminal.passthru.piEntrypoint;
 
   customJailPermissions =
     combinators:
@@ -1603,6 +1610,12 @@ in
         default = self.packages.${system}.ext-pi-custom;
         defaultText = lib.literalExpression "pi-nix's packages.ext-pi-custom";
         description = "The pi-custom package.";
+      };
+
+      terminalHost = lib.mkOption {
+        type = lib.types.nullOr lib.types.package;
+        default = null;
+        description = "pi-terminal-host package for read-only background PTYs. Null keeps pipe capture.";
       };
 
       clipboardCommand = lib.mkOption {

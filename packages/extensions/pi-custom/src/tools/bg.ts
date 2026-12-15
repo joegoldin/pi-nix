@@ -41,11 +41,19 @@ const WIDGET_KEY = "pi-custom:background";
 
 type KillKind = "user" | "shutdown" | "timeout" | "output_cap";
 
+interface Terminal {
+	child: ChildProcess;
+	read(width: number, height: number): string[];
+}
+
+type TerminalProvider = (job: { cwd: string; shell: string; command: string; append(data: Buffer): void }) => Terminal;
+
 interface Task extends TaskSnapshot {
 	absOutputPath: string;
 	notify: boolean;
 	trigger: boolean;
 	child?: ChildProcess;
+	terminal?: Terminal;
 	stream?: WriteStream;
 	bytes: number;
 	killKind?: KillKind;
@@ -219,7 +227,13 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 			t.error = `Output file write failed: ${err.message}`;
 			kill(t, "output_cap");
 		});
-		const child = spawn(userShell(), ["-c", command], {
+		// Resolve the provider before spawning: duplicate listeners must never run a job twice.
+		let startTerminal: TerminalProvider | undefined;
+		pi.events?.emit("pi-custom:background-terminal", {
+			provide: (provider: TerminalProvider) => { startTerminal ??= provider; },
+		});
+		t.terminal = startTerminal?.({ cwd: ctx.cwd, shell: userShell(), command, append: data => append(t, data) });
+		const child = t.terminal?.child ?? spawn(userShell(), ["-c", command], {
 			cwd: ctx.cwd,
 			detached: true,
 			stdio: ["ignore", "pipe", "pipe"],
@@ -227,8 +241,11 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		});
 		t.child = child;
 		t.pid = child.pid;
-		child.stdout?.on("data", (c) => append(t, c));
-		child.stderr?.on("data", (c) => append(t, c));
+		if (!t.terminal) child.stdout?.on("data", (c) => append(t, c));
+		child.stderr?.on("data", (c) => {
+			if (t.terminal) t.error ??= stripTerminalSequences(c.toString()).trim();
+			append(t, c);
+		});
 		child.on("error", (err) => {
 			append(t, `\n[background task spawn error: ${err.message}]\n`);
 			t.error = err.message;
@@ -289,7 +306,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 			"Treat <background-task-notification> as durable terminal truth. Do not call bg_status to reconfirm it; call bg_logs only when the task output is needed.",
 			"Use bg_status/bg_logs only when the user explicitly requests an update, automatic notification or wake-up was deliberately disabled, there is concrete evidence the task is hung, or a terminal notification arrived and output details are needed.",
 			"Do not disable notifications unless intentionally opting out of the completion receipt.",
-			`bg_run runs commands with ${userShell()} -c, not as a login shell; write portable POSIX shell syntax and do not assume Bash-only features.`,
+			`bg_run uses ${userShell()} -c. Use its syntax or explicitly invoke bash -c for Bash scripts. Keep progress visible; avoid redirecting or buffering the whole job. Stdin is closed to input; disable prompts and pagers.`,
 		],
 		parameters: Type.Object({
 			name: Type.String({
@@ -415,20 +432,35 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 
 	const overlay = { overlay: true, overlayOptions: { width: "90%", anchor: "center", modalInput: true } } as const;
 	async function showLog(t: Task, ctx: ExtensionContext, bytes?: number, back = false) {
+		let timer: ReturnType<typeof setInterval> | undefined;
 		try {
-			const { text, total, read } = readLog(t, clampBytes(bytes), true);
-			const output = formatLogs(text, total, read, true, t.outputPath);
-			if (ctx.mode !== "tui") return ctx.ui.notify(output, "info");
-			const log = stripTerminalSequences(text).replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").split("\n");
+			const terminal = ctx.mode === "tui" && bytes === undefined ? t.terminal : undefined;
 			const job = snapshot(t);
-			if (log.at(-1) === "") log.pop();
-			return await ctx.ui.custom<"back" | "close">((tui, theme, _keys, done) => taskPanel(`Logs · ${stripTerminalSequences(job.name).replace(/\s+/g, " ")}`,
-				log.length ? log : ["(no output yet)"], [
-					`${taskOutcome(job, theme)} · Snapshot${read < total ? ` · Last ${formatSize(read)} of ${formatSize(total)}` : ""}`,
+			let log: string[] = [];
+			let suffix = "";
+			if (!terminal) {
+				const { text, total, read } = readLog(t, clampBytes(bytes), true);
+				if (ctx.mode !== "tui") return ctx.ui.notify(formatLogs(text, total, read, true, t.outputPath), "info");
+				log = stripTerminalSequences(text).replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").split("\n");
+				if (log.at(-1) === "") log.pop();
+				if (!log.length) log.push("(no output yet)");
+				if (read < total) suffix = ` · Last ${formatSize(read)} of ${formatSize(total)}`;
+			}
+			const title = `${terminal ? "Terminal" : "Logs"} · ${stripTerminalSequences(job.name).replace(/\s+/g, " ")}`;
+			return await ctx.ui.custom<"back" | "close">((tui, theme, _keys, done) => {
+				if (terminal && t.status === "running") timer = setInterval(() => {
+					if (t.status !== "running") clearInterval(timer);
+					tui.requestRender();
+				}, 100);
+				return taskPanel(title, log, [
+					`${taskOutcome(job, theme)} · Snapshot${suffix}`,
 					theme.fg("dim", `$ ${stripTerminalSequences(job.command).replace(/[\r\n]+/g, " ↵ ").replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ")}`),
 					taskLog(job, theme, true),
-				], theme, { height: () => tui.terminal.rows, repaint: () => tui.requestRender() }, () => done("close"), back ? () => done("back") : undefined), overlay);
+				], theme, { height: () => tui.terminal.rows, repaint: () => tui.requestRender() }, () => done("close"), back ? () => done("back") : undefined,
+				terminal && { read: terminal.read, status: () => taskOutcome(t, theme), running: () => t.status === "running", error: () => t.error });
+			}, overlay);
 		} catch (err) { ctx.ui.notify((err as Error).message, "error"); }
+		finally { clearInterval(timer); }
 	}
 
 	async function showJobs(ctx: ExtensionContext) {

@@ -212,3 +212,23 @@ test("fullscreen mouse wheel scrolls the log overlay and Escape restores focus",
   (ui as any).handleTerminalInput("\x1b");
   expect(ui.getFocusedComponent()).toBe(main);
 });
+
+test("terminal freezes scrollback, follows again at End, and shows the final frame", () => {
+  let rows = Array.from({length: 60}, (_, i) => `row ${i}`);
+  let running = true;
+  const panel = taskPanel("Terminal", [], [""], theme, { height: () => 15, repaint() {} }, () => {}, undefined, {
+    read: () => rows, status: () => running ? "Running" : "Completed", running: () => running, error: () => undefined,
+  });
+  const render = () => panel.render(80).join("\n");
+  expect(render()).toContain("row 59");
+  panel.handleInput("\x1b[H");
+  rows = [...rows.slice(10), "new output"];
+  expect(render()).toContain("Paused");
+  expect(render()).toContain("row 0");
+  panel.handleInput("\x1b[F");
+  expect(render()).toContain("new output");
+  running = false;
+  rows = ["done"];
+  expect(render()).toContain("Completed · Finished");
+  expect(render()).toContain("done");
+});

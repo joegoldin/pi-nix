@@ -100,7 +100,8 @@ interface PanelControls {
 	repaint(): void;
 }
 
-export function taskPanel(title: string, output: string[], heading: string[], theme: UiTheme, controls: PanelControls, close: () => void, back?: () => void) {
+export function taskPanel(title: string, output: string[], heading: string[], theme: UiTheme, controls: PanelControls, close: () => void, back?: () => void,
+	terminal?: { read(width: number, height: number): string[]; status(): string; running(): boolean; error(): string | undefined }) {
 	const kb = getKeybindings();
 	let top = 0;
 	let wrappedWidth = -1;
@@ -115,13 +116,21 @@ export function taskPanel(title: string, output: string[], heading: string[], th
 	}
 	const frame = new Framed({
 		render(width) {
+			const hints = [closeHint(), back ? hint(["confirm"], "Back") : "", hint(["up", "down"], "Scroll"), hint(["pageUp", "pageDown"], "Page"), "Home First", "End Latest"].filter(Boolean).join(" · ");
+			const footer = wrapTextWithAnsi(hints, Math.max(1, width)).slice(0, Math.max(1, controls.height() - heading.length - 6));
+			page = Math.max(1, controls.height() - heading.length - footer.length - 5);
+			if (terminal) {
+				if (atEnd) {
+					const screen = terminal.read(Math.max(2, width), page);
+					if (screen !== output) { output = screen; wrappedWidth = -1; }
+				}
+				heading[0] = `${terminal.status()} · ${!atEnd ? "Paused · End to follow" : terminal.running() ? "Live" : "Finished"}`;
+			}
 			if (wrappedWidth !== width) {
 				lines = output.flatMap(line => wrapTextWithAnsi(line, Math.max(1, width)));
 				wrappedWidth = width;
 			}
-			const hints = [closeHint(), back ? hint(["confirm"], "Back") : "", hint(["up", "down"], "Scroll"), hint(["pageUp", "pageDown"], "Page"), "Home First", "End Latest"].filter(Boolean).join(" · ");
-			const footer = wrapTextWithAnsi(hints, Math.max(1, width)).slice(0, Math.max(1, controls.height() - heading.length - 6));
-			page = Math.max(1, controls.height() - heading.length - footer.length - 5);
+			if (terminal && !output.some(Boolean)) lines = [terminal.error() ?? (terminal.running() ? "(waiting for output)" : "(no output)")];
 			max = Math.max(0, lines.length - page);
 			top = atEnd ? max : Math.min(top, max);
 			return [...heading, ...lines.slice(top, top + page), theme.fg("dim", `${top + 1}–${Math.min(lines.length, top + page)}/${lines.length}`), ...footer.map(line => theme.fg("dim", line))];

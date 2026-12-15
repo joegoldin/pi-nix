@@ -40,6 +40,7 @@ let
     "ext-pi-minimap"
     "ext-pi-permissions"
     "ext-pi-provider-umans"
+    "ext-pi-terminal"
     "ext-pi-voice"
     "ext-pi-web-access"
   ];

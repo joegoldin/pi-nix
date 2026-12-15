@@ -60,6 +60,7 @@ let
   firstParty = {
     ext-pi-fast = bunPkgs.callPackage ./pi-fast { inherit mkPiExtension; };
     ext-pi-minimap = bunPkgs.callPackage ./pi-minimap { inherit mkPiExtension; };
+    ext-pi-terminal = bunPkgs.callPackage ./pi-terminal { inherit mkPiExtension; };
     ext-pi-voice = bunPkgs.callPackage ./pi-voice { inherit mkPiExtension; };
     ext-pi-foreign-skills = bunPkgs.callPackage ./pi-foreign-skills { inherit mkPiExtension; };
     ext-pi-custom = bunPkgs.callPackage ./pi-custom { inherit mkPiExtension; };

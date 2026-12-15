@@ -23,6 +23,7 @@ let
         ext-pi-voice
         ext-pi-foreign-skills
         ext-pi-custom
+        ext-pi-terminal
         ext-pi-fast
         ext-pi-minimap
         ;
@@ -567,6 +568,17 @@ assert
     perms = (evalPi { pi.coding-agent.custom.enable = true; }).jail.permissions fakeCombinators;
   in
   !(lib.any (p: lib.hasInfix "wayland" p) perms);
+assert
+  let
+    terminal = evalPi {
+      pi.coding-agent.custom = {
+        enable = true;
+        terminalHost = pkgs.hello;
+      };
+    };
+  in
+  lib.any (e: lib.hasInfix "pi-terminal" e) terminal.extensions
+  && (envValue terminal "PI_TERMINAL_HOST").value == lib.getExe pkgs.hello;
 # Without the jail there is no channel to reach, so the extension is handed
 # the clipboard command itself. With it, the shim that exec's the channel.
 assert
