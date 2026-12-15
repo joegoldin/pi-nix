@@ -4,7 +4,7 @@ import { existsSync, readFileSync, unlinkSync } from "node:fs";
 
 const { default: install, sessionTotalsFromEntries: totals } = await import(process.argv[2]);
 const plan = { provider: "openai", id: "one" };
-const api = { provider: "synthetic", id: "one" };
+const api = { provider: "metered", id: "one" };
 const other = { ...api, id: "two" };
 const change = model => ({ type: "model_change", provider: model.provider, modelId: model.id });
 const receipt = (model, total) => ({ type: "message", message: {

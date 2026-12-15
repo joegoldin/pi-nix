@@ -1,0 +1,85 @@
+--- a/statusline.ts
++++ b/statusline.ts
+@@ -16,4 +16,5 @@
+ import { readFileSync } from "node:fs";
+ 
++import { SyntheticQuota, quotaFields, showRefills } from "./src/synthetic-quota";
+ import { installStatusline, type StatuslineHandle } from "./src/component";
+ import { registerPerformance } from "./src/performance";
+@@ -448,3 +449,4 @@
+   const keys = new Set([LSP_STATUS_SLOT]);
++  if (provider === "synthetic") keys.add("synthetic-usage");
+   if (state.planUsage?.subscription && activeRateLimits(state, provider).fromPlanUsage) {
+     keys.add(USAGE_STATUS_SLOT);
+@@ -459,3 +461,3 @@
+   modelId?: string;
+-  message?: { role?: string; provider?: string; model?: string; usage?: PiUsage };
++  message?: { role?: string; provider?: string; model?: string; usage?: PiUsage; syntheticMetered?: boolean };
+ }
+@@ -491,5 +493,6 @@
+     const usage = message.usage;
+     if (!usage) continue;
+-    costUsd += num(usage.cost?.total);
++    // Historical list prices cannot tell us whether a subscription covered a request.
++    if (message.provider !== "synthetic" || message.syntheticMetered === true) costUsd += num(usage.cost?.total);
+     lastUsage = usage;
+   }
+@@ -599,3 +602,6 @@
+   let lastCtx: PiExtensionContext | undefined;
++  const synthetic = new SyntheticQuota(pi.events, () => {
++    if (lastCtx?.model?.provider === "synthetic") void refresh(lastCtx);
++  });
+ 
+   // Subscribed at load rather than at session_start, so a tally published
+@@ -637,4 +643,5 @@
+   pi.on("session_start", (_event: any, ctx: PiExtensionContext) => {
++    synthetic.reset();
+     state.startedAt = Date.now();
+     state.costUsd = 0;
+     state.apiDurationMs = 0;
+@@ -656,4 +663,5 @@
+     if (previousModel && (model.provider !== previousModel.provider || model.id !== previousModel.id)) {
+       state.costUsd = 0;
++      synthetic.reset();
+     }
+     void refresh(ctx);
+@@ -672,9 +680,15 @@
+       state.lastUsage = message.usage as PiUsage;
+-      state.costUsd += num(message.usage?.cost?.total);
++      const isSynthetic = message.provider === "synthetic";
++      const metered = isSynthetic && ctx.model?.provider === "synthetic" &&
++        ctx.model.id === message.model && synthetic.finish(message);
++      if (!isSynthetic || metered) state.costUsd += num(message.usage?.cost?.total);
+       if (providerStartedAt > 0) {
+         state.apiDurationMs += Math.max(0, Date.now() - providerStartedAt);
+         providerStartedAt = 0;
+       }
++      void refresh(ctx);
++      if (metered) return { message: { ...message, syntheticMetered: true } };
++      return;
+     }
+     void refresh(ctx);
+   });
+@@ -685,3 +698,4 @@
+-  pi.on("before_provider_request", () => {
++  pi.on("before_provider_request", (_event: unknown, ctx: PiExtensionContext) => {
++    if (ctx.model?.provider === "synthetic") synthetic.begin();
+     providerStartedAt = Date.now();
+   });
+@@ -741,3 +755,4 @@
+   function teardown() {
++    synthetic.dispose();
+     unsubscribeAutoMode?.();
+     unsubscribeAutoMode = undefined;
+@@ -766,3 +781,6 @@
+       const payload = buildPayload(ctx, state);
++      const isSynthetic = ctx.model?.provider === "synthetic";
++      const quota = isSynthetic ? synthetic.read() : undefined;
++      if (isSynthetic) Object.assign(payload, quotaFields(quota, state.costUsd));
+       // No cwd override: the Go side reads the workspace out of the payload's
+       // `cwd` field, and spawning into a directory that has since been removed
+@@ -775,3 +793,4 @@
+       // screen: a wrong statusline is worse than a stale one.
++      if (snapshot && quota) showRefills(snapshot, quota);
+       if (snapshot) handle?.setSnapshot(snapshot);
+     } catch {

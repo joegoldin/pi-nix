@@ -41,6 +41,9 @@ let
           patch -p1 < ${./pi-web-access/failure-panel.patch}
           cp ${./pi-web-access/failure-panel.js} failure-panel.js
         ''
+        + lib.optionalString (name == "@aliou/pi-synthetic") ''
+          patch -p1 < ${./aliou-pi-synthetic/ergo.patch}
+        ''
         + lib.optionalString (name == "pi-mcp-adapter") ''
           patch -p1 < ${./pi-mcp-adapter/panel-paint.patch}
           patch -p1 < ${./pi-mcp-adapter/footer-status.patch}

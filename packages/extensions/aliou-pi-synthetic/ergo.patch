@@ -1,0 +1,23 @@
+--- a/src/models.ts
++++ b/src/models.ts
+@@ -23,2 +23,20 @@
+ export const SYNTHETIC_MODELS: SyntheticModel[] = [
++  // Keep Ctrl+P available before the first successful catalog refresh.
++  {
++    id: "hf:Amazon-FMR/Ergo",
++    name: "Amazon-FMR/Ergo",
++    reasoning: true,
++    thinkingLevelMap: {
++      off: null,
++      minimal: null,
++      low: "low",
++      medium: "medium",
++      high: "high",
++      xhigh: "xhigh",
++      max: "max",
++    },
++    input: ["text"],
++    cost: { input: 1, cacheRead: 0.03, cacheWrite: 0, output: 3 },
++    contextWindow: 524288, maxTokens: 65536,
++  },
+   // API: syn:large:text → ctx=524288, out=65536

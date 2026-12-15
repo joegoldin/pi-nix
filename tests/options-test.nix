@@ -800,6 +800,8 @@ pkgs.runCommand "pi-nix-options-tests" { nativeBuildInputs = [ pkgs.jq ]; } ''
   test "$(${pkgs.jq}/bin/jq -r .padding ${statuslineLib.renderConfig slOn.statusline})" = 2
   # The binary the module points at must exist under the package it selected.
   test -x ${slOn.statusline.package}/bin/agent-statusline
+  HOME="$TMPDIR" AGENT_STATUSLINE_BIN=${slOn.statusline.package}/bin/agent-statusline \
+    ${pkgs.bun}/bin/bun ${./synthetic-quota.mjs} ${slOn.statusline.extension}
   export AGENT_STATUSLINE_BIN=${pkgs.writeShellScript "capture-statusline" ''
     cat > payload.tmp
     mv payload.tmp statusline-payload.json

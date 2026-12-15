@@ -948,7 +948,11 @@ in
             type = lib.types.package;
             default = pkgs.applyPatches {
               src = statuslinePkgs.pi-extension;
-              patches = [ ./statusline-cost.patch ];
+              patches = [
+                ./statusline-cost.patch
+                ./synthetic-quota.patch
+              ];
+              postPatch = "cp ${./synthetic-quota.ts} src/synthetic-quota.ts";
             };
             description = ''
               The agent-statusline pi extension package. Handed to pi as

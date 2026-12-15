@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+const root = process.argv[2];
+const { buildSyntheticProviderModels } = await import(`${root}/src/models.ts`);
+const models = buildSyntheticProviderModels().filter(m => m.id === "hf:Amazon-FMR/Ergo");
+assert.equal(models.length, 1);
+assert.deepEqual(models[0].cost, { input: 1, cacheRead: 0.03, cacheWrite: 0, output: 3 });
+assert.equal(models[0].contextWindow, 524288);
+const { SyntheticClient } = await import(`${root}/src/client/synthetic-client.ts`);
+const { QuotaStore } = await import(`${root}/src/services/quota-store.ts`);
+const { requestQuotas } = await import(`${root}/extensions/_shared/quota-events.ts`);
+const { SYNTHETIC_QUOTAS_UPDATED_EVENT } = await import(`${root}/src/types/quotas.ts`);
+assert.equal(SYNTHETIC_QUOTAS_UPDATED_EVENT, "synthetic:quotas:updated");
+requestQuotas({ events: { emit(name) { assert.equal(name, "synthetic:quotas:request"); } } });
+const quotas = { planWeeklyLimit: { percentRemaining: 95.37, nextRegenPercent: 2, nextRegenAt: "2026-12-16T00:58:55Z" } };
+globalThis.fetch = async (url, options) => {
+  assert.equal(String(url), "https://api.synthetic.new/v2/quotas");
+  assert.equal(new Headers(options.headers).get("Authorization"), "Bearer fixture");
+  return Response.json(quotas);
+};
+const store = new QuotaStore();
+const client = new SyntheticClient({ apiKey: "fixture" });
+const snapshot = await store.refreshFromApi(async () => (await client.quotas()).data.quotas);
+assert.deepEqual(snapshot.quotas, quotas);

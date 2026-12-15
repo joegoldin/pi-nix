@@ -2,7 +2,7 @@
 # handling of both bundled and unbundled modes without fetching anything; the
 # build layer proves each real pin actually builds and lands a loadable
 # entrypoint on disk.
-{ pkgs, ... }:
+{ pkgs, self, ... }:
 let
   lib = pkgs.lib;
   exts = import ../packages/extensions { inherit pkgs lib; };
@@ -109,6 +109,13 @@ pkgs.runCommand "pi-nix-extensions-tests" { nativeBuildInputs = [ pkgs.jq ]; } '
   }
 
   check ${exts.ext-aliou-pi-synthetic} deps
+  # Bun needs a real node_modules ancestor for host peers with subpath exports (typebox/value).
+  mkdir provider
+  cp -R ${exts.ext-aliou-pi-synthetic}/{src,extensions} provider/
+  ln -s ${
+    self.packages.${pkgs.stdenv.hostPlatform.system}.coding-agent-bun
+  }/lib/node_modules provider/node_modules
+  ${pkgs.bun}/bin/bun ${./synthetic-provider.mjs} "$PWD/provider"
   check ${exts.ext-pi-provider-umans} deps
   check ${exts.ext-pi-permissions} deps
   check ${exts.ext-pi-mcp-adapter} deps
