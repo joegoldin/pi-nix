@@ -75,6 +75,10 @@ let
     postPatch = ''
       ${patch}/bin/pi-patch
       cp ${../bun.lock} bun.lock
+      # The native launcher is bin/pi, including in resume commands and CLI examples.
+      substituteInPlace packages/coding-agent/src/config.ts \
+        --replace-fail 'export const COMMAND_NAME: string = typeof PIBOLT_BUILD === "string" ? "pi-bolt" : APP_NAME;' \
+                       'export const COMMAND_NAME: string = "pi";'
     '';
 
     preBuild = ''

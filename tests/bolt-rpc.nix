@@ -23,6 +23,10 @@ pkgs.runCommand "pi-bolt-native-rpc" { nativeBuildInputs = [ pkgs.jq ]; } ''
     }
     source ${host}/bin/pi
   )
+  # Help and session resume commands share the compiled command name.
+  test "$(ls ${host}/bin)" = pi
+  NO_COLOR=1 ${host}/bin/pi --offline --help > help.txt
+  grep -F '  pi [options]' help.txt
   cp ${host}/share/pi-bolt/profile-inputs.json "$PI_CODING_AGENT_DIR/settings.json"
   jq -e 'length == 2 and all(.[]; .loaded == true)' ${host}/share/pi-bolt/compiled-extensions.json
   printf '%s\n' '{"type":"get_state","id":"native"}' | ${host}/bin/pi --offline --mode rpc --no-session > rpc.jsonl
