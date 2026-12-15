@@ -102,17 +102,20 @@ printf '32×24 packaged Pi: Markdown Chat, details, native confirmation, Full vi
 tmux -S "$socket" resize-window -t test -x 100 -y 24
 tmux -S "$socket" send-keys -t test -l /chat
 tmux -S "$socket" send-keys -t test Enter
-wait_for '▸ Process · 3 steps'
+wait_for '✦ Skill brainstorming · ❯ `git status` ×2'
+screen | grep -Eq '▸ [0-9]{2}:[0-9]{2}:[0-9]{2}  ✦ Skill brainstorming'
 wait_for 'Jobs · 1 running'
 wait_for 'Hidden widget' hidden
 wait_for 'Checking the price evidence' hidden
 tmux -S "$socket" send-keys -t test C-o
-wait_for '✓ Loaded skill: brainstorming — Compare alternatives.'
-wait_for '✓ Ran git status · ×2'
+wait_for '✓ ✦ Skill brainstorming — Compare alternatives.'
+wait_for '✓ ❯ `git status`'
+[[ $(screen | grep -Fc '✓ ❯ `git status`') == 2 ]]
 ! screen | grep -Eq 'Checking the price evidence|private command arguments|raw command output|Private skill instructions|Not a public heading' || exit 1
 tmux -S "$socket" send-keys -t test C-o
-wait_for '✓ Ran git status' hidden
-wait_for '▸ Process · 3 steps'
+wait_for '✓ ❯ `git status`' hidden
+wait_for '✦ Skill brainstorming · ❯ `git status` ×2'
+screen | grep -Eq '▸ [0-9]{2}:[0-9]{2}:[0-9]{2}  ✦ Skill brainstorming'
 printf 'Packaged Pi: Ctrl+O expands and collapses the Chat process without exposing raw tool output.\n'
 tmux -S "$socket" send-keys -t test -l 'Read the notes and /brnstr'
 wait_for 'skill:brainstorming'
