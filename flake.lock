@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795117010,
-        "narHash": "sha256-DGc1bkrAygbj+bH4Kk4QBEPkBSjSrefpEyhZ612jdZA=",
+        "lastModified": 1797546361,
+        "narHash": "sha256-QEOhLRsx3qS9WwPX2TpaMStawK81ASZAtqsY5cbkvcI=",
         "owner": "joegoldin",
         "repo": "agent-statusline",
-        "rev": "b40f2739e7fa4e3db48ae70db15f7dd6da85f3fb",
+        "rev": "612083c9f69c6c7e6ed192d6c725ca68d1d32d7d",
         "type": "github"
       },
       "original": {
