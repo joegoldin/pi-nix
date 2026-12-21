@@ -252,6 +252,32 @@ check("tool execution and retry waits stay working with non-sensitive phase mess
 	assert(!JSON.stringify(values).includes("PRIVATE_"));
 });
 const { InteractiveMode } = await load("coding-agent", "modes/interactive/interactive-mode");
+{
+	let name = "Saved conversation";
+	const titles = [], statuses = [];
+	const terminal = { setTitle: title => titles.push(title), setProgramStatus: status => statuses.push(status) };
+	const sessionManager = { getSessionName: () => name, getCwd: () => "/work/repo" };
+	const mode = Object.assign(Object.create(InteractiveMode.prototype), {
+		runtimeHost: { session: { sessionManager } }, ui: { terminal, requestRender() {} }, footer: { invalidate() {} },
+		programStatus: new ProgramStatusReporter(() => terminal, sessionManager.getSessionName),
+		applyRuntimeSettings() {}, bindCurrentSessionExtensions() {}, subscribeToAgent() {},
+		updateAvailableProviderCount() {}, updateEditorBorderColor() {},
+	});
+	function assertTitle() {
+		assert.equal(titles.at(-1), name || "repo");
+		assert.equal(statuses.at(-1).title, name);
+	}
+	await mode.rebindCurrentSession();
+	assertTitle();
+	mode.bindCurrentSessionExtensions = () => { name = "Renamed during startup"; };
+	await mode.rebindCurrentSession();
+	assertTitle();
+	for (name of ["Manual name", undefined, "New automatic name"]) {
+		await mode.handleEvent({ type: "session_info_changed", name });
+		assertTitle();
+	}
+	console.log("PASS resumed window and program titles follow session names and resets");
+}
 check("read-only dialogs cannot hide pending approvals or retain closed ones", () => {
 	const { reporter, root } = reporterFixture(); const approval = {};
 	const host = { programStatus: reporter, editor: {}, extensionDialogs: [{ component: approval, blocked: { kind: "permission", message: "Approve" } }, { component: {} }], editorContainer: { clear() {}, addChild() {} }, ui: { setFocus() {}, requestRender() {} } };

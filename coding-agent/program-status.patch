@@ -17,6 +17,48 @@
  
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -60,7 +60,6 @@
+ import { spawn } from "child_process";
+ import {
+ 	APP_NAME,
+-	APP_TITLE,
+ 	COMMAND_NAME,
+ 	CONFIG_DIR_NAME,
+ 	detectInstallChange,
+@@ -1553,17 +1552,10 @@
+ 		if (this.renderer.mode === "fullscreen") this.showFullscreenModelScopeNotice();
+ 	}
+ 
+-	/**
+-	 * Update terminal title with session name and cwd.
+-	 */
+ 	private updateTerminalTitle(): void {
+-		const cwdBasename = path.basename(this.sessionManager.getCwd());
+-		const sessionName = this.sessionManager.getSessionName();
+-		if (sessionName) {
+-			this.ui.terminal.setTitle(`${APP_TITLE} - ${sessionName} - ${cwdBasename}`);
+-		} else {
+-			this.ui.terminal.setTitle(`${APP_TITLE} - ${cwdBasename}`);
+-		}
++		// Match the title restored by pi-custom when the turn spinner stops.
++		const name = this.sessionManager.getSessionName();
++		this.ui.terminal.setTitle(name || path.basename(this.sessionManager.getCwd()) || APP_NAME);
+ 	}
+ 
+ 	/**
+@@ -2663,9 +2655,11 @@
+ 		}
+ 		this.remoteControl?.sessionChanged();
+ 
++		// An extension can rename the session before the event subscription is live.
++		this.updateTerminalTitle();
++		this.programStatus.report();
+ 		await this.updateAvailableProviderCount();
+ 		this.updateEditorBorderColor();
+-		this.updateTerminalTitle();
+ 	}
+ 
+ 	private async handleFatalRuntimeError(prefix: string, error: unknown): Promise<never> {
 @@ -3438,6 +3438,7 @@
  			onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
  			onEditorInput: (handler) => this.addExtensionEditorInputListener(handler),
