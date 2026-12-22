@@ -196,6 +196,7 @@ export function registerBackgroundTasks(pi: ExtensionAPI, workResult?: WorkResul
 		t.resolveDone();
 		if (!shuttingDown) {
 			const result = snapshot(t);
+			pi.events?.emit("pi-custom:chat-job", { id: t.id, status: t.status, exitCode: t.exitCode });
 			const managed = workResult?.finished(result);
 			if (managed) t.trigger = false;
 			if (t.notify) pi.sendMessage(

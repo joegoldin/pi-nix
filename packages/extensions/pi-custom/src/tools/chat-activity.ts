@@ -1,20 +1,60 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { plain, shareable } from "./chat-view.ts";
 
 // Only accept an explicit public caption, never prose, reasoning or a tool result.
 const verbs = {
-	add: "added", build: "built", change: "changed", check: "checked", compare: "compared", configure: "configured",
+	wait: "waited", report: "reported", complete: "completed", assess: "assessed", add: "added", build: "built", change: "changed", check: "checked", compare: "compared", configure: "configured",
 	create: "created", download: "downloaded", edit: "edited", fetch: "fetched", find: "looked for", fix: "fixed",
 	inspect: "inspected", install: "installed", list: "listed", load: "loaded", look: "looked", open: "opened",
 	prepare: "prepared", publish: "published", read: "read", remove: "removed", review: "reviewed", run: "ran",
 	search: "searched", start: "started", stop: "stopped", test: "tested", trace: "traced", update: "updated",
 	verify: "verified", write: "wrote", ask: "asked", request: "requested", save: "saved", send: "sent",
 };
-export const activityPrompt = `For Chat, before tool calls include one public text line per call in order (including parallel calls): Activity: TOOL VERB short purpose. Use the exact tool name and a base verb (${Object.keys(verbs).join(", ")}). Describe the action, not a predicted result. Use {file} for the tool's path. No private reasoning, commands, arguments, URLs, secrets or output. Keep each purpose under 70 characters. Examples:
-Activity: read inspect how {file} renders completed steps
-Activity: bash check the repository for uncommitted changes
-Activity: edit update the Pi version in {file}
-Never include activity lines in a final answer.`;
+// Decorate only the provider projection, never the registered execution schema.
+const described = new Set(["bash", "read", "edit", "write", "find", "grep", "ls", "lsp_navigation", "lens_diagnostics", "web_search", "fetch_content", "synthetic_web_search", "codemode", "mcp"]);
+const hint = "Set activity to a short public purpose (base verb, e.g. Check domain records). Prefix + to continue the preceding activity, or use + alone. Omit paths, commands, secrets and results.";
 
+export function description(value: unknown): string | undefined {
+	if (typeof value !== "string" || value.length > 80) return;
+	const text = value.trim().replace(/\.$/, "");
+	if (text === "+") return text;
+	const match = /^(\+\s*)?([a-z]+) ([\p{L}\p{M}\p{N} ,’'().-]+)$/iu.exec(text);
+	if (!match || !shareable(text) || !match[3].trim() || /\.[a-z]{2,}\b/i.test(match[3])) return;
+	const verb = match[2].toLowerCase();
+	if (!Object.hasOwn(verbs, verb)) return;
+	const action = `${verb} ${match[3].trim()}`;
+	if (/^(run (?:a )?shell command|configure shell options|read file contents|send a web request)$/i.test(action)) return;
+	return match[1] ? `+ ${action}` : action;
+}
+
+export function registerActivity(pi: ExtensionAPI, enabled: () => boolean) {
+	// Capture the loadout for the in-flight request: switching views cannot
+	// change how that response is decoded. Tools with their own field keep it.
+	const offered = new Set<string>();
+	pi.on("context_with_system", (event, ctx) => {
+		offered.clear();
+		if (ctx.mode !== "tui" || !enabled()) return;
+		const messages = event.messages.map(message => {
+			if (message.role !== "system" || !message.toolsAdded) return message;
+			const toolsAdded = message.toolsAdded.map(tool => {
+				if (!described.has(tool.name)) return tool;
+				offered.delete(tool.name);
+				const schema = tool.parameters as { type?: string; properties?: Record<string, unknown> };
+				if (schema.type !== "object" || !schema.properties || "activity" in schema.properties) return tool;
+				offered.add(tool.name);
+				return { ...tool, parameters: { ...schema, properties: { ...schema.properties, activity: { type: "string", description: "Short public purpose" } } } };
+			});
+			return { ...message, toolsAdded };
+		});
+		const head = messages[0];
+		if (!offered.size || head?.role !== "system") { offered.clear(); return; }
+		messages[0] = { ...head, sections: { ...head.sections, chatActivity: `\n\n${hint}` } };
+		return { messages };
+	});
+	return (name: string) => offered.has(name);
+}
+
+// Legacy sessions used separate text lines. New requests never ask for these.
 export function captions(text: string, tools: string[]): string[] {
 	const lines = text.split("\n").filter(line => line.startsWith("Activity: "));
 	if (lines.length !== tools.length) return [];
@@ -62,12 +102,12 @@ const shell: Record<string, string> = {
 	"git push": "publish commits", "jj git push": "publish commits", "git commit": "save the changes", "jj commit": "save the changes",
 	"git fetch": "fetch remote changes", "jj git fetch": "fetch remote changes", "nix flake update": "update flake inputs",
 	"nix flake check": "check the flake", "nix build": "build the Nix package", "nix eval": "check the Nix configuration",
-	rg: "search the codebase", grep: "search file contents", ls: "list directory contents", cat: "read file contents",
-	curl: "send a web request", wget: "download a resource", export: "configure the shell environment", set: "configure shell options",
+	rg: "search the codebase", grep: "search the codebase", ls: "list directory contents",
+	wget: "download a resource",
 	corepack: "configure the package manager", statix: "check Nix files", nixfmt: "run the Nix formatter",
 };
 function shellAction(command: string) {
-	const input = command.trim().replace(/^cd\s+[\w./~-]+\s*(?:&&|;)\s*/, "");
+	const input = command.trim().replace(/^(?:(?:cd\s+[\w./~-]+|set[ \t]+-[\w -]+|export[ \t]+\w+=[\w./~-]+)\s*(?:&&|;|\n)\s*)+/, "");
 	const words = input.split(/[\s;&|]+/, 3);
 	if (/^(npm|pnpm|bun|yarn|cargo)$/.test(words[0])) {
 		const task = words[1] === "run" ? words[2] : words[1];
@@ -79,13 +119,14 @@ function shellAction(command: string) {
 		const key = words.slice(0, n).join(" ");
 		if (Object.hasOwn(shell, key)) return shell[key];
 	}
-	return /^(for|while|until)\s/.test(input) ? "run a batch of commands" : "run a shell command";
+	return "";
 }
 
 const actions: Record<string, string> = {
-	read: "read {file}", edit: "update {file}", write: "write {file}", grep: "search {file}", find: "look for files in {file}",
+	ls: "list files in {file}", read: "read {file}", edit: "update {file}", write: "write {file}", grep: "search {file}", find: "look for files in {file}",
 	synthetic_web_search: "search the web", web_fetch: "fetch a web page", ask_user_question: "ask for your input",
-	bg_logs: "read background job logs", bg_status: "check background jobs", bg_kill: "stop a background job",
+	goal_wait: "wait for the goal to resume", goal_complete: "complete the goal", goal_blocked: "report a goal blocker",
+	work_result_wait: "wait for background checks", work_result_assess: "assess the result", bg_status: "check background jobs", bg_kill: "stop a background job",
 	ask_for_approval: "request approval", lens_diagnostics: "check for diagnostics", lsp_navigation: "inspect the code",
 };
 export function activity(tool: string, args: Record<string, unknown>, caption: string | undefined, hasFile: boolean) {
@@ -93,10 +134,11 @@ export function activity(tool: string, args: Record<string, unknown>, caption: s
 	if (!action || (!hasFile && action.includes("{file}"))) {
 		if (tool === "bash") action = shellAction(String(args.command ?? ""));
 		else if (tool === "bg_run" && typeof args.name === "string") action = `start the job: ${plain(args.name).replace(/\s+/g, " ")}`;
-		else action = Object.hasOwn(actions, tool) ? actions[tool] : `run ${plain(tool).replaceAll("_", " ")}`;
+		else action = Object.hasOwn(actions, tool) ? actions[tool] : "";
 	}
+	if (!action) return "";
 	if (hasFile && !action.includes("{file}")) action += " in {file}";
-	return hasFile ? action : action.replace("{file}", tool === "find" || tool === "grep" ? "the project" : "the file");
+	return hasFile ? action : action.replace("{file}", tool === "find" || tool === "grep" || tool === "ls" ? "the project" : "the file");
 }
 
 export function sentence(action: string, state: "running" | "done" | "failed" | "queued" | "unfinished") {

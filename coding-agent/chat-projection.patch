@@ -27,7 +27,7 @@
  		options?: { width?: number; onVisibilityChange?: (visible: boolean) => void }): boolean;
  
 +	/** Replace the visible transcript only; the normal transcript continues collecting events. */
-+	setChatProjection(factory?: (tui: TUI, theme: Theme) => Component & { entryTarget?(id: string): Component | undefined }): void;
++	setChatProjection(factory?: (tui: TUI, theme: Theme, customRow: (id: string) => Component | undefined) => Component & { entryTarget?(id: string): Component | undefined; notify?(message: string, type?: "info" | "warning" | "error"): void }): void;
 +
  	/** Scroll to a rendered entry on the current branch, without changing editor focus. */
  	scrollToSessionEntry(entryId: string): boolean;
@@ -63,15 +63,6 @@
  	private documentContainer: Container;
  	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
  	private fullscreenLayoutRoot: Component | undefined;
-@@ -1313,7 +1314,7 @@
- 		}
- 		this.renderer = nextUi;
- 		const sidebar = this.extensionSidebar;
--		this.chatViewport?.setSidebar(nextUi instanceof TuiAltScreen ? sidebar?.component : undefined,
-+		this.chatViewport?.setSidebar(!this.chatProjection && nextUi instanceof TuiAltScreen ? sidebar?.component : undefined,
- 			sidebar?.options?.width, sidebar?.options?.onVisibilityChange);
- 		this.options.tuiMode = mode;
- 		this.mountInteractiveTui(nextUi, components);
 @@ -2854,10 +2855,14 @@
  			if (compacted.length >= COMPACTED_COLLECT_FIRST) runtimeFullCollection()?.();
  			// (A copy in each one's place: what is left of an entry was allocated while the transcript was rendered.)
@@ -91,25 +82,25 @@
  			}
  			// The frame after lays the copies out in place of the entries, which nothing holds then; it draws the same lines.
  			this.ui.requestRender();
-@@ -3062,9 +3067,40 @@
- 		const component = factory?.(this.ui, theme);
- 		this.extensionSidebar?.component.dispose?.();
- 		this.extensionSidebar = component ? { key, component, options } : undefined;
--		this.chatViewport.setSidebar(component, options?.width, options?.onVisibilityChange);
-+		this.chatViewport.setSidebar(this.chatProjection ? undefined : component, options?.width, options?.onVisibilityChange);
+@@ -3066,5 +3071,41 @@
  		this.ui.requestRender();
  		return true;
 +	}
 +
-+	private chatProjection?: Component & { entryTarget?(id: string): Component | undefined };
++	private chatProjection?: Component & { entryTarget?(id: string): Component | undefined; notify?(message: string, type?: "info" | "warning" | "error"): void };
 +
 +	private setChatProjection(factory?: Parameters<ExtensionUIContext["setChatProjection"]>[0]): void {
 +		if (!factory && !this.chatProjection) return;
-+		this.chatProjection = factory?.(this.ui, theme);
-+		const sidebar = this.extensionSidebar;
-+		this.chatViewport?.setSidebar(!this.chatProjection && this.renderer instanceof TuiAltScreen ? sidebar?.component : undefined,
-+			sidebar?.options?.width, sidebar?.options?.onVisibilityChange);
-+		this.renderWidgets();
++		this.chatProjection = factory?.(this.ui, theme, id => {
++			const entry = this.sessionManager.getEntry(id);
++			if (entry?.type !== "custom_message" || !entry.display) return;
++			const renderer = this.session.extensionRunner.getMessageRenderer(entry.customType);
++			if (!renderer) return;
++			const message = createCustomMessage(entry.customType, entry.content, entry.display, entry.details, entry.timestamp);
++			const row = new CustomMessageComponent(message, renderer, this.getMarkdownThemeWithSettings(), this.outputPad);
++			row.setExpanded(this.toolOutputExpanded);
++			return row;
++		});
 +		this.documentContainer.clear();
 +		if (this.chatProjection) this.documentContainer.addChild(this.chatProjection);
 +		else {
@@ -164,20 +155,6 @@
  		if (this.extensionDialogs.length > 0) {
  			for (const dialog of this.extensionDialogs) {
  				dialog.component.dispose?.();
-@@ -3187,6 +3225,13 @@
- 	 */
- 	private renderWidgets(): void {
- 		if (!this.widgetContainerAbove || !this.widgetContainerBelow) return;
-+		if (this.chatProjection) {
-+			// Keep the interactive Jobs dock below the editor, but hide auxiliary logs.
-+			this.widgetContainerAbove.clear();
-+			this.renderWidgetContainer(this.widgetContainerBelow, new Map([...this.extensionWidgetsBelow].filter(([key]) => key === "pi-custom:background")), false, false);
-+			this.ui.requestRender();
-+			return;
-+		}
- 		this.renderWidgetContainer(this.widgetContainerAbove, this.extensionWidgetsAbove, true, true);
- 		this.renderWidgetContainer(this.widgetContainerBelow, this.extensionWidgetsBelow, false, false);
- 		this.ui.requestRender();
 @@ -3453,6 +3498,7 @@
  			setHiddenThinkingLabel: (label) => this.setHiddenThinkingLabel(label),
  			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
@@ -186,6 +163,10 @@
  			scrollToSessionEntry: id => this.scrollToSessionEntry(id),
  			setFooter: (factory) => this.setExtensionFooter(factory),
  			setHeader: (factory) => this.setExtensionHeader(factory),
+@@ -3758,1 +3798,2 @@
+-		this.remoteControl?.notify(message, type);
++		this.remoteControl?.notify(message, type);
++		this.chatProjection?.notify?.(message, type);
 @@ -4408,7 +4454,7 @@
  								this.chatContainer.addChild(component);
  								this.pendingTools.set(content.id, component);
