@@ -383,63 +383,53 @@ test("real pre-pass leaves an allowed action for the permission system without c
   expect(h.classifierCalls()).toBe(0);
 });
 
-// pi-automode-interrupt.patch: Esc with messages queued interrupts the turn to
-// send them, and pi-custom marks that abort on globalThis while it settles. A
-// check auto mode was making then still stops the tool, but is not counted or
-// reported as a denial. A plain Esc is a cancel, handled as upstream does.
-const STEERING = Symbol.for("pi-custom.steering");
-
-test("an interruption to steer, before the check, blocks without recording a denial", async () => {
-  const h = await realHost(() => ({}));
-  h.ctx.signal = AbortSignal.abort();
-  globalThis[STEERING] = true;
-  try {
-    const result = await h.emit("tool_call", event);
-    expect(result?.block).toBe(true);
-    expect(result.reason).toContain("This was not a denial");
-    expect(h.state()?.blockedActions ?? 0).toBe(0);
-    expect(h.state()?.recentDenials ?? []).toEqual([]);
-  } finally {
-    delete globalThis[STEERING];
-  }
-});
-
-test("a plain Esc still cancels as a block", async () => {
+test("Esc before the check stops the tool without recording a denial", async () => {
   const h = await realHost(() => ({}));
   h.ctx.signal = AbortSignal.abort();
   const result = await h.emit("tool_call", event);
   expect(result?.block).toBe(true);
-  expect(result.reason).toContain("Cancelled");
-  expect(h.state().blockedActions).toBe(1);
+  expect(result.reason).toContain("This was not a denial");
+  expect(h.state()?.blockedActions ?? 0).toBe(0);
+  expect(h.state()?.recentDenials ?? []).toEqual([]);
 });
 
-test("an interruption to steer while the classifier decides blocks without recording a denial", async () => {
-  const failed = { decision: "block", tier: "none", reason: "Fast classifier failed; auto mode fails closed: The operation was aborted." };
-  const interrupted = async (steer) => {
+test("Esc during classification ignores late answers; a classifier failure alone still denies", async () => {
+  const failed = { decision: "block", tier: "none", reason: "Classifier request aborted" };
+  for (const reply of [failed, { decision: "allow", reason: "routine" }]) {
     const controller = new AbortController();
     const h = await realHost(() => ({ allowInsideWorkingDirectory: false }), async () => {
       controller.abort();
-      return failed;
-    });
-    h.ctx.signal = controller.signal;
-    if (steer) globalThis[STEERING] = true;
-    try {
-      expect(await h.emit("tool_call", event)).toBeUndefined();
-      const verdict = await h.service.links.get("pi-automode")(details, {}, log);
-      expect(h.classifierCalls()).toBe(1);
-      return { kind: verdict.kind, reason: verdict.reason, blocked: h.state()?.blockedActions ?? 0 };
-    } finally {
-      delete globalThis[STEERING];
-    }
-  };
-  const steered = await interrupted(true);
-  expect(steered.kind).toBe("interrupted");
-  expect(steered.reason).toContain("This was not a denial");
-  expect(steered.blocked).toBe(0);
-  const cancelled = await interrupted(false);
-  expect(cancelled.kind).toBe("deny");
-  expect(cancelled.reason).toContain("auto mode fails closed");
-  expect(cancelled.blocked).toBe(1);
+      return reply;
+    }, { signal: controller.signal });
+    expect(await h.emit("tool_call", event)).toBeUndefined();
+    const verdict = await h.service.links.get("pi-automode")(details, {}, log);
+    expect(h.classifierCalls()).toBe(1);
+    expect(verdict.kind).toBe("interrupted");
+    expect(verdict.reason).toContain("This was not a denial");
+    expect(h.state()?.blockedActions ?? 0).toBe(0);
+    expect(h.state()?.recentDenials ?? []).toEqual([]);
+  }
+  const h = await realHost(() => ({ allowInsideWorkingDirectory: false }), async () => failed);
+  await h.emit("tool_call", event);
+  expect((await h.service.links.get("pi-automode")(details, {}, log)).kind).toBe("deny");
+  expect(h.state().blockedActions).toBe(1);
+});
+
+test("Esc after an allow interrupts further checks without reversing the allow or granting a retry", async () => {
+  const controller = new AbortController();
+  const h = await realHost(() => ({ allowInsideWorkingDirectory: false }), async () => ({ decision: "allow", reason: "routine" }), { signal: controller.signal });
+  await h.emit("tool_call", event);
+  const authorize = h.service.links.get("pi-automode");
+  expect((await authorize(details, {}, log)).kind).toBe("allow");
+  controller.abort();
+  expect((await authorize(details, {}, log)).kind).toBe("interrupted");
+  expect(h.state().classifierAllowed).toBe(1);
+  expect(h.state().classifierDenied).toBe(0);
+  expect(h.state().recentDenials).toEqual([]);
+  h.ctx.signal = new AbortController().signal;
+  await h.emit("tool_call", event);
+  expect((await authorize(details, {}, log)).kind).toBe("allow");
+  expect(h.classifierCalls()).toBe(2);
 });
 
 // pi-permission-system-interrupt.patch: the permission system records the
@@ -1144,7 +1134,8 @@ test("retired todo calls retain explicit wrapper and nested-tool denials", async
         } },
       });
       expect((await h.emit("tool_call", call))?.block).toBe(true);
-      expect(h.state().recentDenials[0].kind).toBe("bash-analysis");
+      if (variant === "cancel") expect(h.state()?.recentDenials ?? []).toEqual([]);
+      else expect(h.state().recentDenials[0].kind).toBe("bash-analysis");
       expect(h.classifierCalls()).toBe(0);
     }
   });

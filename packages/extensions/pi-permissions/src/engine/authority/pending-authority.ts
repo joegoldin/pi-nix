@@ -35,9 +35,14 @@ export class PendingAuthority {
         denialReason: reason,
         decidedBy: { kind: "unavailable", reason },
       }, true);
-      const onAbort = () => cancel();
+      // The outer decision wins the race with the classifier. Preserve a
+      // stopped turn as an interruption here too, not an unavailable gate.
+      const onAbort = () => finish({
+        approved: false, state: "denied",
+        decidedBy: { kind: "authorizer", name: "permission-system", verdict: "interrupted", reason: null },
+      }, true);
       const changed = () => {
-        if (signal?.aborted) cancel();
+        if (signal?.aborted) onAbort();
         else if (local && this.isYoloEnabled()) finish({
           approved: true, state: "approved", decidedBy: { kind: "yolo", pattern: null },
         }, true);

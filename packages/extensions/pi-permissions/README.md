@@ -201,9 +201,9 @@ code wrappers remain on the normal review path.
 Only rules listed under `hard_deny` bind the classifier unconditionally; it is
 told so, and its examples take their tier from the listed rules.
 
-Esc with messages queued (pi-custom's steer) interrupts a check without
-recording a denial: the call does not run, and it is logged and counted as
-interrupted.
+Esc stops the turn with or without queued messages. A pending check stops
+the call and records an interruption, not a denial. Cancelling work after
+approval does not reverse the approval. A retry still goes through the gate.
 
 ## Peer and side sessions
 

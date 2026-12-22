@@ -174,7 +174,7 @@ test("tool_call makes blocked actions operationally explicit", async () => {
 	assert.equal(harness.classifierCalls, 1);
 });
 
-test("tool_call records cancelled actions without Bash analysis or classification", async () => {
+test("tool_call logs interruptions separately without Bash analysis or classification", async () => {
 	const dir = mkdtempSync(join(os.tmpdir(), "pi-automode-cancelled-hook-"));
 	try {
 		const sessionFile = join(dir, "session.jsonl");
@@ -189,39 +189,25 @@ test("tool_call records cancelled actions without Bash analysis or classificatio
 			},
 		});
 
+		const before = structuredClone(harness.entries);
+		const status = ctx.statuses.at(-1)?.text;
+		const notifications = ctx.notifications.length;
 		const result = await harness.emit("tool_call", {
 			toolName: "bash",
 			input: { command: "echo safe" },
 		}, harness.ctx) as { block?: boolean; reason?: string };
 
 		assert.equal(result.block, true);
-		assert.match(result.reason ?? "", /cancelled/i);
+		assert.match(result.reason ?? "", /user interrupted the turn/i);
 		assert.match(result.reason ?? "", /tool did not run/i);
-		assert.match(result.reason ?? "", /do not claim success/i);
-		assert.match(result.reason ?? "", /rely on effects from this call/i);
-		assert.match(result.reason ?? "", /equivalent workaround/i);
-		assert.match(result.reason ?? "", /report the block.*before continuing with dependent work/i);
-		assert.match(result.reason ?? "", /independent work can continue/i);
+		assert.match(result.reason ?? "", /not a denial/i);
 		assert.equal(bashAnalysisCalls, 0);
 		assert.equal(harness.classifierCalls, 0);
 
-		const state = harness.entries.at(-1)?.data;
-		assert.equal(harness.entries.at(-1)?.customType, "pi-automode-state");
-		assert.equal(state.checkedActions, 1);
-		assert.equal(state.blockedActions, 1);
-		assert.equal(state.lastDecision, "block");
-		assert.equal(state.lastReason, "Cancelled");
-		assert.equal(state.recentDenials.length, 1);
-		assert.equal(state.recentDenials[0].kind, "setup");
-		assert.equal(state.recentDenials[0].toolName, "bash");
-		assert.equal(state.recentDenials[0].reason, "Cancelled");
-		assert.match(state.recentDenials[0].action, /echo safe/);
-
-		assert.match(ctx.statuses.at(-1)?.text ?? "", /d:1/);
-		assert.deepEqual(ctx.notifications.at(-1), {
-			message: "Auto mode blocked bash: Cancelled",
-			type: "warning",
-		});
+		// pi-nix: an interruption leaves the last verdict and both counters intact.
+		assert.deepEqual(harness.entries, before);
+		assert.equal(ctx.statuses.at(-1)?.text, status);
+		assert.equal(ctx.notifications.length, notifications);
 
 		const logEntries = readFileSync(
 			join(dir, "session-pi-automode.jsonl"),
@@ -230,9 +216,9 @@ test("tool_call records cancelled actions without Bash analysis or classificatio
 		assert.equal(logEntries.length, 1);
 		assert.equal(logEntries[0].type, "decision");
 		assert.equal(logEntries[0].kind, "setup");
-		assert.equal(logEntries[0].outcome, "block");
-		assert.equal(logEntries[0].reason, "Cancelled");
-		assert.equal(logEntries[0].summary, state.recentDenials[0].action);
+		assert.equal(logEntries[0].outcome, "interrupted");
+		assert.equal(logEntries[0].reason, "Interrupted by the user");
+		assert.match(logEntries[0].summary, /echo safe/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

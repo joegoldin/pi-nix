@@ -42,12 +42,12 @@ test("cancellation, session teardown and child-owned asks never acquire YOLO aut
   const cancelled = h.pending.run(controller.signal, true, async () => new Promise(() => {}));
   controller.abort();
   h.toggle(true);
-  expect((await cancelled).approved).toBe(false);
+  expect(await cancelled).toMatchObject({ approved: false, decidedBy: { verdict: "interrupted" } });
   expect(await h.pending.run(undefined, false, async () => denied)).toEqual(denied);
   h.toggle(false);
   const stale = h.pending.run(undefined, true, async () => new Promise(() => {}));
   h.pending.cancel();
   h.toggle(true);
-  expect((await stale).approved).toBe(false);
+  expect(await stale).toMatchObject({ approved: false, decidedBy: { kind: "unavailable" } });
   expect(h.listeners.size).toBe(0);
 });

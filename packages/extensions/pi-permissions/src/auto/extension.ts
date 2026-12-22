@@ -417,7 +417,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
       review: ApprovalReview = { eligible: false, response: "unasked" },
     ): { block: true; reason: string } {
       options.onDenied?.(review);
-      if (logCtx.deterministicOnly) state.checkedActions += 1;
+      state.checkedActions += 1;
       state.blockedActions += 1;
       state.lastDecision = "block";
       state.lastReason = denial.reason;
@@ -450,18 +450,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         block: true,
         reason: blockedToolReason(denial.reason),
       };
-    }
-
-    // Esc with messages queued interrupts the turn to send them: the user
-    // stepping in with guidance, not a verdict on the action. pi-custom marks
-    // that abort on globalThis while it settles; a plain Esc is a cancel and
-    // keeps upstream's handling. Interrupted, the tool still does not run, but
-    // nothing is counted, listed or announced as a denial, and the reason says
-    // what happened rather than that the action was refused.
-    function steering(ctx: ExtensionContext): boolean {
-      return Boolean(ctx.signal?.aborted) &&
-        (ctx.signal?.reason === AUTHORITY_CANCELLED ||
-          (globalThis as Record<symbol, unknown>)[Symbol.for("pi-custom.steering")] === true);
     }
 
     // Calls the user allowed at a block's prompt, by tool call id. One call can
@@ -511,7 +499,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         requestId,
         surface: toolName,
         result: answer === "allow" || answer === "allow-session" || answer === "allow-future" ? "allow" : "deny",
-        resolution: steering(ctx) ? "interrupted" : answer === "allow" || answer === "allow-session" || answer === "allow-future" ? "user_approved" : answer === "deny" ? "user_denied" : "confirmation_unavailable",
+        resolution: ctx.signal?.aborted ? "interrupted" : answer === "allow" || answer === "allow-session" || answer === "allow-future" ? "user_approved" : answer === "deny" ? "user_denied" : "confirmation_unavailable",
       });
       return answer;
     }
@@ -554,7 +542,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         reason:
           ctx.signal?.reason === AUTHORITY_CANCELLED
             ? "[pi-automode] The user interrupted the turn's pending permission review by changing mode or session. This was not a denial; the owning permission gate decides whether the action can run."
-            : "[pi-automode] The user interrupted the turn to give guidance before auto mode decided, so the tool did not run. This was not a denial: the action was neither approved nor refused. Follow what the user says next.",
+            : "[pi-automode] The user interrupted the turn. The tool did not run. This was not a denial.",
         [INTERRUPTED]: true,
       };
     }
@@ -567,6 +555,8 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
       summary: string,
       logCtx: LogCtx,
     ): undefined {
+      // Allowed calls are derived from checked minus blocked. Count only verdicts.
+      state.checkedActions += 1;
       state.lastDecision = "allow";
       state.lastReason = reason;
       persist();
@@ -706,19 +696,9 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         reasoning: classifierReasoningForConfig(cfg.classifierReasoningLevel),
       };
 
-      if (steering(ctx)) {
-        return interrupted(ctx, "setup", event.toolName, summary, logCtx);
-      }
-      if (ctx.signal?.aborted) {
-        if (!deterministicOnly) state.checkedActions += 1;
-        return block(ctx, {
-          timestamp: Date.now(),
-          toolName: event.toolName,
-          reason: "Cancelled",
-          action: summary,
-          kind: "setup",
-        }, logCtx);
-      }
+      // The turn signal stops execution, not a policy verdict. Classifier
+      // timeouts without a turn abort still fail closed as before.
+      if (ctx.signal?.aborted) return interrupted(ctx, "setup", event.toolName, summary, logCtx);
 
       const isOwnedInspection = event.toolName === INSPECT_TOOL &&
         ownsInspectionTool();
@@ -743,7 +723,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
           };
         }
       }
-      if (!isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
 
       const analysisFailed = !!bashAnalysis?.errors.length;
       // Keep matching concrete source/commands even when analysis is incomplete.
@@ -763,7 +742,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
           const matchedCommand = matchedCommandSummary(
             matchingBashCommandText(pattern, bashAnalysis),
           );
-          if (isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
           return block(ctx, {
             timestamp: Date.now(),
             toolName: event.toolName,
@@ -796,7 +774,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
           const matchedCommand = matchedCommandSummary(
             matchingBashCommandText(pattern, bashAnalysis),
           );
-          if (isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
           return block(ctx, {
             timestamp: Date.now(),
             toolName: event.toolName,
@@ -809,14 +786,13 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
           }, logCtx);
         }
         const allowed = await askToClassify(ctx, event.toolName, input, pattern.raw, summary);
-        if (!allowed && steering(ctx)) {
+        if (ctx.signal?.aborted) {
           return interrupted(ctx, "permissions.ask", event.toolName, summary, logCtx);
         }
         if (!allowed) {
           const matchedCommand = matchedCommandSummary(
             matchingBashCommandText(pattern, bashAnalysis),
           );
-          if (isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
           return block(ctx, {
             timestamp: Date.now(),
             toolName: event.toolName,
@@ -837,7 +813,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         concreteAnalysis,
       );
       if (deterministicReason) {
-        if (isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
         return block(ctx, {
           timestamp: Date.now(),
           toolName: event.toolName,
@@ -877,7 +852,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
               : await ask() ? "user" : undefined;
           } catch { /* An unavailable or cancelled dialog grants nothing. */ }
         }
-        if (steering(ctx)) return interrupted(ctx, "bash-analysis", event.toolName, summary, logCtx);
+        if (ctx.signal?.aborted) return interrupted(ctx, "bash-analysis", event.toolName, summary, logCtx);
         if (approved && generation === analysisGeneration && !ctx.signal?.aborted && ctx.sessionManager.getSessionId() === sessionId &&
             canonicalJson([event.toolName, input]) === exactAction &&
             canonicalJson([sessionId, ctx.cwd, event.toolCallId]) === receiptKey) {
@@ -889,7 +864,6 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
       }
 
       if (isOwnedInspection && !askRequiresClassifier) return undefined;
-      if (isOwnedInspection && !deterministicOnly) state.checkedActions += 1;
 
       const coordination = coordinationKind(event.toolName, input);
       if (!deterministicOnly && !askRequiresClassifier && coordination &&
@@ -1072,7 +1046,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         canReuseApproval ? options.approvals?.context?.(event.toolName, ctx.cwd, input) ?? [] : [],
       );
       logClassifierIo(decision, logCtx);
-      if (steering(ctx)) return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
+      if (ctx.signal?.aborted) return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
       if (decision.decision === "allow") {
         state.classifierAllowed += 1;
         return allow(
@@ -1091,17 +1065,12 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         return allow(ctx, "user", "Allowed by the operator's displayed session scope", event.toolName, summary, logCtx);
       }
 
-      // An aborted classifier request fails closed as a block; when the abort
-      // was an interruption to send queued messages, it is that instead.
-      if (steering(ctx)) {
-        return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
-      }
       const sessionAtAsk = ctx.sessionManager?.getSessionId?.();
       const prepared = canReuseApproval && decision.tier === "soft_deny" && cfg.askOnBlock?.enabled && ctx.hasUI && (ctx.mode === "tui" || (ctx.mode === "rpc" && options.remoteReview?.available(ctx)))
         ? await options.approvals?.prepare?.(ctx, cfg, event.toolName, input, loadedContext, decision.reason)
         : undefined;
-      if (steering(ctx)) return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
-      if (sessionAtAsk !== ctx.sessionManager?.getSessionId?.() || (prepared && ctx.signal?.aborted)) {
+      if (ctx.signal?.aborted) return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
+      if (sessionAtAsk !== ctx.sessionManager?.getSessionId?.()) {
         return block(ctx, { timestamp: Date.now(), toolName: event.toolName, reason: "The session changed or the approval proposal was cancelled. No approval question was opened.", action: summary, kind: "classifier" }, logCtx);
       }
       const scope = prepared?.scope ?? (canReuseApproval && decision.tier === "soft_deny"
@@ -1109,7 +1078,7 @@ export function createPiAutomode(options: PiAutomodeOptions = {}) {
         : undefined);
       const answer = decision.tier === "hard_deny" || (ctx.mode === "rpc" && decision.tier !== "soft_deny") ? undefined
         : await askBeforeBlock(ctx, cfg, event.toolName, input, decision.reason, logCtx, scope, prepared?.futureScope);
-      if (steering(ctx)) {
+      if (ctx.signal?.aborted) {
         return interrupted(ctx, "classifier", event.toolName, summary, logCtx);
       }
       const currentSession = sessionAtAsk === ctx.sessionManager?.getSessionId?.() && !ctx.signal?.aborted;

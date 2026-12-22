@@ -1,16 +1,17 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getAgentDir, getMarkdownTheme, parseSkillBlock, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, truncateToWidth, wrapTextWithAnsi, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Container, Loader, Markdown, MouseRegion, Spacer, Text, matchesKey, truncateToWidth, type Component, type KeyId, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { inboundReceipt, outboundReceipt, receiptComponent, type InboundDetails, type PeerReceipt } from "../intercom/render.ts";
 import { skillBanner, skillDocument, skillModel, skillPlain, skillReadPath } from "../ui/skill-card.ts";
+import { activity, activityPrompt, captions, sentence, shortPaths } from "./chat-activity.ts";
 import { finalizeChat, plain, splitChatReply, type ChatTurn, type DisplayReply } from "./chat-view.ts";
 
 const RECORD = "pi-custom:chat-reply";
 const MARK = "pi-custom:work-result";
 interface Claim { entryId: string; result?: DisplayReply }
 type Step = ChatTurn["activity"][number] & {
-	tool: string; issued: number; durationMs?: number; queued?: boolean; issue?: string;
+	tool: string; file?: string; issued: number; durationMs?: number; queued?: boolean; issue?: string;
 };
 type Execution = { finished?: boolean; issue?: string; durationMs?: number };
 type SkillUse = { path: string; name: string; body: string };
@@ -19,60 +20,6 @@ type ChatReceipt = { id: string; receipt: PeerReceipt; afterReply: boolean };
 interface Projected extends ChatTurn { receipts?: ChatReceipt[]; entryId?: string; claimed?: boolean; skills?: SkillUse[]; activity: Step[] }
 const textOnly = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.filter(b => b.type === "text").map(b => b.text).join("\n");
 const oneLine = (text: string) => plain(text).replace(/\s+/g, " ").trim();
-const toolLabels: Record<string, string> = {
-	bash: "shell command", read: "Read file", grep: "Search text", find: "Find files",
-	edit: "Edit file", write: "Write file", synthetic_web_search: "Search web",
-	web_fetch: "Fetch page", ask_user_question: "Ask question",
-};
-function fileLabel(tool: string, args: Record<string, unknown>, path: string): string | undefined {
-	const leaf = basename(path);
-	const parent = basename(dirname(path));
-	const file = /^pi-clipboard-.*\.png$/i.test(leaf) ? "clipboard image" : parent && parent !== "." && /^(index|default|mod|README|SKILL)\./i.test(leaf) ? `${parent}/${leaf}` : leaf;
-	if (file) {
-		if (tool === "read") return `Read ${file}${typeof args.offset === "number" ? `:${args.offset}` : ""}`;
-		if (tool === "write") return `Write ${file}`;
-		if (tool === "edit") {
-			const count = Array.isArray(args.edits) ? args.edits.length : 0;
-			return `Edit ${file}${count > 1 ? ` · ${count} edits` : ""}`;
-		}
-		if (tool === "grep") return `Search ${file}`;
-		if (tool === "find") return `Find in ${file}`;
-	}
-}
-
-// Show the executable, never arbitrary arguments, assignments or script bodies.
-function shellTarget(input: string) {
-	const command = input.trimStart().replace(/^cd\s+[\w./~-]+\s*(?:&&|;)\s*/, "");
-	if (/^(for|while|until)\s/.test(command)) {
-		const body = /(?:;|\n)\s*do\s+(git|jj|nix|bun|npm|pnpm|cargo|rg|statix|nixfmt|jq|sed|grep|curl|cat|test)(?=\s|[;&|]|$)/.exec(command);
-		return body ? `shell loop with \`${body[1]}\`` : "shell loop";
-	}
-	if (/^if\s/.test(command)) return "shell condition";
-	const program = /^(?:[\w./~-]+\/)?([a-zA-Z][\w.+-]{0,31})(?=\s|[;&|]|$)/.exec(command);
-	if (!program) return;
-	if (!/^(git|jj|nix|bun|npm|pnpm|cargo|gh|rex|just)$/.test(program[1])) return `\`${program[1]}\``;
-	const verb = /^\s+(status|diff|log|show|fetch|push|pull|commit|add|test|run|build|check|eval|flake|install|update|pr|git|bookmark|list|send|read)(?=\s|[;&|]|$)/.exec(command.slice(program[0].length))?.[1];
-	return `\`${program[1]}${verb ? ` ${verb}` : ""}\``;
-}
-
-function activityLabel(tool: string, args: Record<string, unknown>): string {
-	const field = (key: string) => typeof args[key] === "string" ? oneLine(args[key]) : "";
-	if (typeof args.path === "string") {
-		const label = fileLabel(tool, args, field("path").replaceAll("\\", "/"));
-		if (label) return label;
-	}
-	if (tool === "bash" && typeof args.command === "string") {
-		const target = shellTarget(args.command);
-		if (target) return target;
-	}
-	if (tool === "bg_run" && field("name")) return `Start ${field("name")}`;
-	if (tool === "bg_kill") return "Stop " + (field("taskId") || "background job");
-	if (tool === "bg_logs") return "Read logs: " + (field("taskId") || "background job");
-	if (tool === "bg_status") return "Check " + (field("taskId") || "background jobs");
-	if (tool === "ask_for_approval") return "Request approval for " + (field("denialId") || "action");
-	const name = oneLine(tool).replaceAll("_", " ");
-	return Object.hasOwn(toolLabels, tool) ? toolLabels[tool] : name;
-}
 // Classify known outcomes, never surface command output or permission payloads in Chat.
 function toolIssue(tool: string, failed: boolean, result: Pick<ToolResult, "content" | "details">): string | undefined {
 	const review = tool === "ask_for_approval" ? result.details as { status?: string } | undefined : undefined;
@@ -90,14 +37,31 @@ function toolIssue(tool: string, failed: boolean, result: Pick<ToolResult, "cont
 		if (review) return `Review ${review.status === "stale" ? "expired" : "blocked"}${ref}`;
 		return `${text.includes("pi-automode") ? "Auto mode denied" : "Permission denied"}${ref}`;
 	}
+	if (/(?:^|\n)(?:Command aborted|Operation aborted|Aborted|Cancelled)\s*$/i.test(text)) return "Cancelled";
 	if (/timed out|timeout:/i.test(text)) return "Timed out";
-	if (/^(?:Operation aborted|Aborted|Cancelled)\b/i.test(text)) return "Cancelled";
+	if (/\b(?:ENOENT|no such file or directory)\b/i.test(text)) return "File not found";
+	if (/\b(?:EACCES|permission denied)\b/i.test(text)) return "Permission denied";
+	if (/\b(?:cannot find module|module not found|missing dependency)\b/i.test(text)) return "Missing dependency";
 	return "Failed";
+}
+
+function outcome(issue?: string): Step["state"] {
+	if (issue === "Cancelled" || issue === "Review interrupted") return "interrupted";
+	return issue ? "failed" : "done";
 }
 
 // Count only observed tool calls. Model headings are not evidence of actions.
 export function projectBranch(branch: SessionEntry[], live: boolean, latestResult?: ToolResult, executions?: ReadonlyMap<string, Execution>): Projected[] {
 	const turns: Projected[] = [];
+	const files = new Map<Step, { path: string; line: string }>();
+	function resolveFiles() {
+		const names = shortPaths([...files.values()].map(f => f.path));
+		for (const [step, { path, line }] of files) {
+			step.file = names.get(path)! + line;
+			step.label = step.label.replace("{file}", () => step.file!);
+		}
+		files.clear();
+	}
 	const replies = new Map<string, { turn: Projected; text: string }>();
 	const tools = new Map<string, { step: Step; skill?: string }>();
 	const sent = new Map<string, PeerReceipt>();
@@ -115,7 +79,7 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 		step.durationMs = result.durationMs;
 		step.queued = false;
 		step.issue = toolIssue(result.toolName, result.isError, result);
-		step.state = step.issue ? "failed" : "done";
+		step.state = outcome(step.issue);
 		if (skill && !result.isError) {
 			const { name, description } = skillDocument(textOnly(result.content));
 			const summary = oneLine(description ?? "").split(/(?<=[.!?])\s+/, 1)[0];
@@ -127,6 +91,7 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 		if (entry.type === "message") {
 			const m = entry.message;
 			if (m.role === "user") {
+				resolveFiles();
 				let text = textOnly(m.content);
 				const skills: SkillUse[] = [];
 				while (text) {
@@ -140,21 +105,29 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 			} else if (current && m.role === "assistant") {
 				if (m.stopReason === "stop") replies.set(entry.id, { turn: current, text: textOnly(m.content) });
 				if (m.stopReason === "error" || m.stopReason === "aborted") current.reply = m.stopReason === "error" ? "The turn failed. See full view for details." : "Cancelled.";
-				for (const b of m.content) if (b.type === "toolCall") {
+				const calls = m.content.filter(b => b.type === "toolCall");
+				const purposes = captions(textOnly(m.content), calls.map(b => b.name));
+				for (const [i, b] of calls.entries()) {
 					const receipt = b.name === "intercom" && outboundReceipt(b.arguments, "pending");
 					if (receipt) {
 						(current.receipts ??= []).push({ id: b.id, receipt, afterReply: current.reply !== undefined });
 						sent.set(b.id, receipt);
 						continue;
 					}
-					const label = activityLabel(b.name, b.arguments);
+					const { path: file, offset, line } = b.arguments;
+					const target = typeof file === "string" && !file.includes("://") ? oneLine(file).replaceAll("\\", "/") : "";
+					const label = activity(b.name, b.arguments, purposes[i], !!target);
 					const execution = executions?.get(b.id);
 					const fact: Step = { tool: b.name, turnId: current.turnId, label, issued: Date.parse(entry.timestamp),
 						durationMs: execution?.durationMs, queued: !!executions && !execution,
-						issue: execution?.issue, state: !execution?.finished ? "running" : execution.issue ? "failed" : "done" };
+						issue: execution?.issue, state: execution?.finished ? outcome(execution.issue) : "running" };
 					const path = b.name === "read" ? skillReadPath(b.arguments) : undefined;
 					const skill = path ? oneLine(basename(dirname(path))) || "SKILL.md" : undefined;
 					if (skill) { fact.tool = "skill"; fact.label = skill; }
+					else if (target) {
+						const start = offset ?? line;
+						files.set(fact, { path: target, line: typeof start === "number" && Number.isInteger(start) && start > 0 ? `:${start}` : "" });
+					}
 					current.activity.push(fact);
 					tools.set(b.id, { step: fact, skill });
 				}
@@ -179,6 +152,7 @@ export function projectBranch(branch: SessionEntry[], live: boolean, latestResul
 			}
 		}
 	}
+	resolveFiles();
 	if (latestResult) finishTool(latestResult);
 	if (current) current.idle = !live;
 	return turns;
@@ -196,60 +170,28 @@ class ProcessLoader extends Loader {
 	override render(width: number): string[] { return [truncateToWidth(` ${this.line}`, width, "…")]; }
 }
 
-function clock(time: number) {
-	return Number.isFinite(time) ? new Date(time).toTimeString().slice(0, 8) : "";
-}
-
-function stepTitle(step: Step, theme: ExtensionContext["ui"]["theme"]) {
-	if (step.tool === "bash") {
-		return theme.fg("accent", "❯ ") + theme.fg("mdCode", step.label);
-	}
-	if (step.tool === "skill") {
-		return theme.fg("accent", "✦ Skill ") + step.label;
-	}
-	return step.label.replace(/^\S+/, verb => theme.fg("syntaxFunction", verb));
-}
-
-function processSummary(steps: Step[], theme: ExtensionContext["ui"]["theme"]) {
-	const labels = new Map<string, number>();
-	let failed = 0, unfinished = 0;
-	for (const step of steps) {
-		if (step.state === "failed") failed++;
-		if (step.state === "running") unfinished++;
-		const label = stepTitle(step, theme).split(" — ", 1)[0];
-		labels.set(label, (labels.get(label) ?? 0) + 1);
-	}
-	// Longer runs need coverage of the whole turn, not just its first few calls.
-	const grouped = labels.size > 3;
-	if (grouped) {
-		labels.clear();
-		for (const step of steps) {
-			const kind = step.tool === "bash" ? "shell" : oneLine(step.tool).replaceAll("_", " ");
-			labels.set(kind, (labels.get(kind) ?? 0) + 1);
-		}
-	}
-	const parts = [...labels].map(([label, n]) => `${label}${n > 1 ? ` ×${n}` : ""}`);
-	if (grouped) {
-		const focus = steps.find(step => step.state === "failed") ?? steps.at(-1)!;
-		parts.push(stepTitle(focus, theme).split(" — ", 1)[0]);
-	}
-	return { text: parts.join(" · "), failed, unfinished };
+function stepTitle(step: Step, theme: ExtensionContext["ui"]["theme"], idle: boolean) {
+	const state = step.state !== "running" ? step.state : idle ? "unfinished" : step.queued ? "queued" : "running";
+	if (state === "running" && step.tool === "ask_user_question") return theme.fg("warning", "Waiting for your answer…");
+	const action = step.tool === "skill" ? `read the ${step.label.split(" — ", 1)[0]} skill` : step.label;
+	const text = state === "interrupted" ? `${step.issue}: ${action}.` : step.issue && step.issue !== "Failed" ? `${theme.fg("error", step.issue)}: could not ${action}.` : sentence(action, state);
+	return step.file ? text.replace(step.file, () => theme.fg("mdCode", step.file!)) : text;
 }
 
 function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], open: boolean,
 	toggle: () => void, spinner: (message: string) => Component): Component[] {
-	const { activity: steps, idle } = turn;
+	const { activity: steps, idle = false } = turn;
 	if (idle && !steps.length) return [];
 	const rows: Component[] = [new Spacer(1)];
 	if (idle) {
-		const summary = processSummary(steps, theme);
+		const failed = steps.filter(step => step.state === "failed").length;
+		const interrupted = steps.filter(step => step.state === "interrupted").length;
+		const unfinished = steps.filter(step => step.state === "running").length;
 		rows.push(new MouseRegion({ render(width) {
 			const arrow = theme.fg("accent", open ? "▾" : "▸");
-			const time = width >= 48 ? theme.fg("dim", `${clock(steps[0].issued)}  `) : "";
-			const failed = summary.failed ? theme.fg("error", `${summary.failed} failed · `) : "";
-			const unfinished = summary.unfinished ? theme.fg("warning", `${summary.unfinished} unfinished · `) : "";
-			const lines = wrapTextWithAnsi(`${time}${failed}${unfinished}${summary.text}`, Math.max(1, width - 3));
-			return lines.slice(0, 2).map((line, i) => truncateToWidth(`${i ? "   " : ` ${arrow} `}${line}${i === 1 && lines.length > 2 ? "…" : ""}`, width, "…"));
+			const failures = failed ? theme.fg("error", ` · ${failed} failed`) : "";
+			const pending = unfinished ? theme.fg("warning", ` · ${unfinished} unfinished`) : "";
+			return [truncateToWidth(` ${arrow} Process · ${steps.length} ${steps.length === 1 ? "step" : "steps"}${failures}${interrupted ? ` · ${interrupted} interrupted` : ""}${pending}`, width, "…")];
 		}, invalidate() {} }, event => {
 			if (event.type !== "click" || event.button !== "left") return;
 			toggle(); return { handled: true, render: true };
@@ -258,7 +200,8 @@ function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], op
 		if (!open) {
 			const issues = new Map<string, number>();
 			for (const step of steps) if (step.issue) {
-				const line = `${theme.fg("error", `× ${step.issue}`)} · ${stepTitle(step, theme)}`;
+				const icon = step.state === "interrupted" ? "–" : theme.fg("error", "×");
+				const line = `${icon} ${stepTitle(step, theme, idle)}`;
 				issues.set(line, (issues.get(line) ?? 0) + 1);
 			}
 			for (const [line, count] of issues) rows.push({
@@ -269,19 +212,9 @@ function processRows(turn: Projected, theme: ExtensionContext["ui"]["theme"], op
 	}
 	for (const step of steps) {
 		const done = step.state === "done", failed = step.state === "failed";
-		const icon = done ? theme.fg("success", "✓") : failed ? theme.fg("error", "×") : idle ? "–" : step.queued ? "⌛" : theme.fg("accent", "▶");
-		const label = !idle && step.state === "running" && !step.queued && step.tool === "ask_user_question"
-			? theme.fg("warning", "Waiting for your answer") : stepTitle(step, theme);
-		const duration = step.durationMs;
-		rows.push({ render(width) {
-			const time = idle && width >= 48 ? theme.fg("dim", `  │ ${clock(step.issued)}  `) : " ";
-			const elapsed = duration === undefined || width < 48 ? "" : theme.fg("dim", ` · ${duration < 1000 ? `${duration}ms` : `${(duration / 1000).toFixed(1)}s`}`);
-			const suffix = failed ? theme.fg("error", ` — ${step.issue?.toLowerCase()}`) : "";
-			const line = step.issue && step.issue !== "Failed"
-				? `${time}${icon} ${theme.fg("error", step.issue)} · ${label}${elapsed}`
-				: `${time}${icon} ${label}${suffix}${elapsed}`;
-			return [truncateToWidth(line, width, "…")];
-		}, invalidate() {} });
+		const icon = done ? theme.fg("success", "✓") : failed ? theme.fg("error", "×") : idle || step.state === "interrupted" ? "–" : step.queued ? "⌛" : theme.fg("accent", "▶");
+		const label = stepTitle(step, theme, idle);
+		rows.push({ render: width => [truncateToWidth(` ${icon} ${label}`, width, "…")], invalidate() {} });
 	}
 	if (!idle && !turn.reply && !steps.some(step => step.state === "running")) rows.push(spinner(steps.length ? "Preparing response…" : "Thinking…"));
 	return rows;
@@ -412,6 +345,9 @@ export function registerChatView(pi: ExtensionAPI, settings = profile()) {
 			if (pending && !live && matchesKey(data, "escape")) { pending.abort.abort(); return { consume: true }; }
 			if (matchesKey(data, "ctrl+o") && processToggle(ctx)) return { consume: true };
 		});
+	});
+	pi.on("before_agent_start", (event, ctx) => {
+		if (enabled && ctx.mode === "tui") return { systemPrompt: `${event.systemPrompt}\n\n${activityPrompt}` };
 	});
 	pi.on("agent_start", (_e, ctx) => { executions.clear(); live = true; openProcess = undefined; refresh(ctx); });
 	pi.on("message_start", (event, ctx) => { if (event.message.role === "assistant") refresh(ctx); });

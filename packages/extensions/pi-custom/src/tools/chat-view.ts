@@ -1,7 +1,7 @@
 // Presentation contract shared with read-only consumers. Nothing here opens a session.
 import { stripVTControlCharacters } from "node:util";
 
-export type ChatFact = { turnId: string; label: string; state: "running" | "done" | "failed" };
+export type ChatFact = { turnId: string; label: string; state: "running" | "done" | "failed" | "interrupted" };
 export interface ChatTurn {
 	turnId: string;
 	question: string;
@@ -45,7 +45,7 @@ export interface DisplayReply { text: string; tokens: number | null; elapsedMs: 
 
 // Never truncate a finding to fit: its missing tail may qualify the entire answer.
 // Code, links, attached file expansions and credential-bearing prose stay local.
-function shareable(text: string): boolean {
+export function shareable(text: string): boolean {
 	return !/[\x00-\x08\x0b-\x1f\x7f]|```|~~~|<\/?[\w:-]+[\s>]|:\/\/|(?:^|\s)[~/.]\S*\/|(?:[\w+/=-]{28,})|(?:api.?key|token|pass(?:word|phrase)|secret|credential|cookie|authorization|bearer|private.key)\b|\w[\w.-]*=\S+|^\s*(?:[$#>] |at \S+\()|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]+/im.test(text);
 }
 
