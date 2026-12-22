@@ -269,6 +269,23 @@ const { InteractiveMode } = await load("coding-agent", "modes/interactive/intera
 	}
 	await mode.rebindCurrentSession();
 	assertTitle();
+	// Atuin launches pi --session in a fresh process. Its initial idle report
+	// can be lost before the terminal associates the foreground job with Pi.
+	const transport = new ProcessTerminal();
+	transport.programStatusSupported = true;
+	mode.ui.terminal = transport;
+	mode.programStatus = new ProgramStatusReporter(() => transport, sessionManager.getSessionName);
+	capture(() => mode.programStatus.report());
+	const write = process.stdout.write;
+	let output = "";
+	process.stdout.write = chunk => { output += chunk; return true; };
+	try { await mode.rebindCurrentSession(); } finally { process.stdout.write = write; }
+	assert(output.includes(`\x1b]0;${name}\x07`));
+	assert.deepEqual(reports(output), [{ state: "idle", title: Buffer.from(name).toString("base64"), app: "pi" }]);
+	capture(() => mode.programStatus.handleEvent({ type: "agent_settled", aborted: false }));
+	assert.deepEqual(capture(() => transport.replayIdleTitle()), []);
+	mode.ui.terminal = terminal;
+	mode.programStatus = new ProgramStatusReporter(() => terminal, sessionManager.getSessionName);
 	mode.bindCurrentSessionExtensions = () => { name = "Renamed during startup"; };
 	await mode.rebindCurrentSession();
 	assertTitle();

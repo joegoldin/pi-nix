@@ -52,7 +52,7 @@
  
 +		// An extension can rename the session before the event subscription is live.
 +		this.updateTerminalTitle();
-+		this.programStatus.report();
++		this.programStatus.report({ replayIdleTitle: true });
  		await this.updateAvailableProviderCount();
  		this.updateEditorBorderColor();
 -		this.updateTerminalTitle();
@@ -164,7 +164,7 @@
  				this.restingStatus = event.aborted ? { state: "idle" } : this.runResult;
  				break;
  			case "session_info_changed":
-@@ -88,17 +109,44 @@
+@@ -88,17 +109,47 @@
  		this.report();
  	}
  
@@ -204,11 +204,16 @@
  		this.report();
  	}
  
- 	report(): void {
+-	report(): void {
++	report({ replayIdleTitle = false } = {}): void {
 -		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME };
 +		const status: ProgramStatus = { ...this.currentStatus(), app: APP_NAME, title: this.getSessionName() };
  		const key = JSON.stringify(status);
- 		if (key === this.lastReport) return;
+-		if (key === this.lastReport) return;
++		if (key === this.lastReport) {
++			if (replayIdleTitle) this.getTerminal().replayIdleTitle?.();
++			return;
++		}
  		this.lastReport = key;
 @@ -108,7 +156,16 @@
  	private currentStatus(): ProgramStatus {
@@ -328,7 +333,11 @@
  	PROGRAM_STATUS_QUERY,
  	type ProgramStatus,
  } from "./program-status.ts";
-@@ -177,7 +180,9 @@
+@@ -141,1 +144,3 @@
++	/** Restore named idle metadata after the shell hands off the terminal. */
++	replayIdleTitle?(): void;
+ }
+@@ -177,7 +182,9 @@
  	private stdinDataHandler?: (data: string) => void;
  	private progressInterval?: ReturnType<typeof setInterval>;
  	/** Latest program status, kept across stop() so start() can report it again. */
@@ -390,7 +399,7 @@
  		if (this.writeLogPath) {
  			try {
  				fs.appendFileSync(this.writeLogPath, data, { encoding: "utf8" });
-@@ -643,14 +663,43 @@
+@@ -643,14 +665,50 @@
  	}
  
  	setProgramStatus(status: ProgramStatus): void {
@@ -420,6 +429,13 @@
 +			this.programStatuses.set(key, { ...status });
 +		}
 +		this.emitProgramStatus(status);
++	}
++
++	// The initial report can precede foreground ownership. Replaying a
++	// completion or a blocked child here could generate a second alert.
++	replayIdleTitle(): void {
++		const root = this.programStatuses.get("");
++		if (root?.state === "idle" && root.title) this.emitProgramStatus(root);
 +	}
 +
 +	private writeProgramStatus(activeOnly = false): void {
